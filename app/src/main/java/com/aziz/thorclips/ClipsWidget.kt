@@ -261,11 +261,33 @@ class ClipsWidget : AppWidgetProvider() {
             val missing = ArrayList<Pair<Clip, FrameSpec>>()
             val budget = memoryBudget(ctx, quality)
             val movingCount = clips.count { !it.isImage }.coerceAtLeast(1)
+
+            // Which frames each clip gets. In a slideshow every clip gets the same number, so every
+            // preview lasts exactly as long and the slideshow can move on right when it has finished
+            // (the hidden previews keep ticking in step, so each one starts at its first picture).
+            val specs = HashMap<Long, FrameSpec>()
+            if (wantMoving) {
+                val videos = clips.filter { !it.isImage }
+                val own = videos.associate { it.id to frameSpec(it, frameWidth, quality, length, part, seed, budget / movingCount) }
+                val common = own.values.minOfOrNull { it.count } ?: 2
+                videos.forEach {
+                    specs[it.id] = if (videos.size > 1)
+                        frameSpec(it, frameWidth, quality, length, part, seed, budget / movingCount, maxCount = common)
+                    else own.getValue(it.id)
+                }
+                if (clips.size > 1 && videos.isNotEmpty()) {
+                    // Next clip when the preview is done; very short previews play a whole number of times first.
+                    val play = common * quality.frameMs
+                    val interval = play * maxOf(1, (2000 + play - 1) / play)
+                    rv.setInt(R.id.widget_flipper, "setFlipInterval", interval.coerceAtMost(120_000))
+                }
+            }
+
             for ((i, c) in clips.withIndex()) {
                 val tile = RemoteViews(ctx.packageName, tileLayout(quality))
                 var frames: List<Bitmap>? = null
-                if (wantMoving && !c.isImage) {
-                    val spec = frameSpec(c, frameWidth, quality, length, part, seed, budget / movingCount)
+                val spec = specs[c.id]
+                if (spec != null) {
                     frames = WidgetFrames.load(ctx, c.id, spec)
                     if (frames == null && !WidgetFrames.tried(ctx, c.id, spec)) missing += c to spec
                     // Over budget: show this one as a still instead.
@@ -313,6 +335,7 @@ class ClipsWidget : AppWidgetProvider() {
          */
         private fun frameSpec(
             c: Clip, width: Int, q: PreviewQuality, length: PreviewLength, part: PreviewPart, seed: Long, clipBudget: Long,
+            maxCount: Int = Int.MAX_VALUE,
         ): FrameSpec {
             val dur = (c.durationMs - 300).coerceAtLeast(500) // skip the very last moment (often a dark frame)
             val len = if (length.ms <= 0) dur else minOf(length.ms, dur)
@@ -320,7 +343,7 @@ class ClipsWidget : AppWidgetProvider() {
             val h = if (c.width > 0 && c.height > 0) (width.toLong() * c.height / c.width).toInt().coerceIn(100, width * 2) else width * 9 / 16
             val perFrame = width.toLong() * h * 2 // 16-bit pictures
             val fit = (clipBudget / perFrame).toInt()
-            val count = minOf(wanted, fit, WidgetFrames.MAX_COUNT).coerceAtLeast(2)
+            val count = minOf(wanted, fit, WidgetFrames.MAX_COUNT, maxCount).coerceAtLeast(2)
             val step = (len / (count - 1)).coerceAtLeast(1)
             val room = (dur - len).coerceAtLeast(0)
             val start = when (part) {

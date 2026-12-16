@@ -8,11 +8,14 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-/** How smooth the moving preview is: pictures shown per second (and the matching tile layout). */
-enum class PreviewQuality(val label: String, val fps: Int, val note: String) {
-    LIGHT("Light", 4, "4 pictures a second · lightest"),
-    SMOOTH("Smooth", 8, "8 a second · ~2× memory, takes longer to make"),
-    EXTRA("Extra smooth", 12, "12 a second · ~3× memory, takes much longer to make"),
+/**
+ * How smooth the moving preview is: pictures shown per second. [frameMs] must match the
+ * flipInterval of its tile layout (widget_tile / _smooth / _extra.xml).
+ */
+enum class PreviewQuality(val label: String, val fps: Int, val frameMs: Int, val note: String) {
+    LIGHT("Light", 4, 250, "4 pictures a second · lightest"),
+    SMOOTH("Smooth", 8, 125, "8 a second · ~2× memory, takes longer to make"),
+    EXTRA("Extra smooth", 12, 83, "12 a second · ~3× memory, takes much longer to make"),
 }
 
 /** How much of the clip the moving preview shows. 0 = the whole clip. */

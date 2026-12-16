@@ -62,7 +62,8 @@ class WidgetConfigActivity : Activity() {
                 "every picture: the pictures get spread out and the preview plays sped up. " +
                 "Smoother and longer previews use more memory and take longer to make after saving " +
                 "(in the background, one clip at a time). Random picks change at most every 30 minutes, " +
-                "when you save a clip or open My Clips. Slideshows fade to the next clip every 6 seconds.",
+                "when you save a clip or open My Clips. Slideshows fade to the next clip when its preview has " +
+                "finished (every 6 seconds for still pictures).",
             13f, dim = true
         ).apply { setPadding(ui.dp(4), ui.dp(10), 0, 0) })
 
