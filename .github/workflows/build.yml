@@ -30,12 +30,12 @@ jobs:
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk ThorClips-0.1.${{ github.run_number }}.apk
+        run: cp app/build/outputs/apk/release/app-release.apk ThorClips-0.2.${{ github.run_number }}.apk
 
       - name: Publish release (Obtainium tracks these)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: Thor Clips 0.1.${{ github.run_number }}
+          tag_name: v0.2.${{ github.run_number }}
+          name: Thor Clips 0.2.${{ github.run_number }}
           body: Built from ${{ github.sha }}.
-          files: ThorClips-0.1.${{ github.run_number }}.apk
+          files: ThorClips-0.2.${{ github.run_number }}.apk
