@@ -186,7 +186,12 @@ class Settings(context: Context) {
         return ((video + audio) / (1024 * 1024)).toInt()
     }
 
-    fun palette(ctx: Context) = Ui.palette(ctx, theme, Accent.PURPLE)
+    /** Accent colour of the Dual Clips screens, pop-up and notification. */
+    var accent: Accent
+        get() = runCatching { Accent.valueOf(prefs.getString("accent", "GREY")!!) }.getOrDefault(Accent.GREY)
+        set(v) = prefs.edit().putString("accent", v.name).apply()
+
+    fun palette(ctx: Context) = Ui.palette(ctx, theme, accent)
 }
 
 const val UNKNOWN_GAME = "?"
@@ -200,7 +205,7 @@ class ClipsPrefs(context: Context) {
         set(v) = prefs.edit().putString("theme", v.name).apply()
 
     var accent: Accent
-        get() = runCatching { Accent.valueOf(prefs.getString("accent", "PURPLE")!!) }.getOrDefault(Accent.PURPLE)
+        get() = runCatching { Accent.valueOf(prefs.getString("accent", "GREY")!!) }.getOrDefault(Accent.GREY)
         set(v) = prefs.edit().putString("accent", v.name).apply()
 
     var previews: Boolean

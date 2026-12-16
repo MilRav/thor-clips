@@ -32,9 +32,22 @@ class SettingsActivity : Activity() {
         col.addView(ui.section("Appearance"))
         col.addView(ui.settingRow("Theme", { s.theme.label }) { _ ->
             ui.choose("Theme", ThemeMode.values().map { it.label to it }, s.theme) {
-                s.theme = it; build() // redraw in the new theme
+                s.theme = it
+                ClipsPrefs(this).theme = it // My Clips follows (it can still pick its own there)
+                ClipsWidget.refresh(this)
+                build() // redraw in the new theme
             }
         })
+        col.addView(ui.settingRow("Colour", { s.accent.label }) { _ ->
+            ui.choose("Accent colour", Accent.values().map { it.label to it }, s.accent) {
+                s.accent = it
+                ClipsPrefs(this).accent = it
+                ClipsWidget.refresh(this)
+                build()
+            }
+        })
+        col.addView(ui.text("Also changes My Clips. You can still give My Clips its own look in its settings.",
+            13f, dim = true).apply { setPadding(ui.dp(4), ui.dp(8), 0, 0) })
 
         col.addView(ui.section("Recording"))
         col.addView(ui.settingRow("Battery saver", { if (s.batterySaver) "On" else "Off" }) { r ->

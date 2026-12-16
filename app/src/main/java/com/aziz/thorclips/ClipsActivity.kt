@@ -132,6 +132,7 @@ class ClipsActivity : Activity() {
         }
         adapter.notifyDataSetChanged()
         if (clips.isNotEmpty() && !grid.hasFocus()) grid.requestFocus()
+        ClipsWidget.refresh(this) // deleted / trimmed / renamed clips show up on the widget too
     }
 
     // ------------------------------------------------------------------ controller

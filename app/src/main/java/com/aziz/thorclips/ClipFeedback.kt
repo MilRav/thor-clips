@@ -115,6 +115,7 @@ class ClipFeedback(private val ctx: Context) {
     }
 
     fun onSaved(clipId: Long, seconds: Int) {
+        ClipsWidget.refresh(ctx) // show the new clip on the home-screen widget
         main.post {
             if (settings.clipPopup) showPopup("Clip saved", "${seconds}s · tap to view", settings.popupMs)
             if (settings.clipNotification && clipId >= 0) notifySaved(clipId, seconds)
@@ -242,7 +243,7 @@ class ClipFeedback(private val ctx: Context) {
             .setSmallIcon(android.R.drawable.presence_video_online)
             .setContentTitle("Clip saved")
             .setContentText("${seconds}s · tap to open My Clips")
-            .setColor(Color.rgb(123, 47, 247))
+            .setColor(settings.accent.c1)
             .setAutoCancel(true)
             .setTimeoutAfter(15_000)
             .setContentIntent(open)

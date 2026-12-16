@@ -28,8 +28,9 @@ import kotlin.math.sin
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), DARK("Dark"), OLED("OLED dark"), WHITE("White") }
 
-/** Colour pairs (start → end of the gradient). PURPLE matches the app icon. */
+/** Accent colour pairs (start → end of the gradient). GREY is the default black/grey look. */
 enum class Accent(val label: String, val c1: Int, val c2: Int) {
+    GREY("Grey", 0xFF3F3F46.toInt(), 0xFF71717A.toInt()),
     PURPLE("Purple", 0xFF7B2FF7.toInt(), 0xFFF107A3.toInt()),
     BLUE("Blue", 0xFF1A5FE8.toInt(), 0xFF38BDF8.toInt()),
     RED("Red", 0xFFE11D2E.toInt(), 0xFFFF7A7F.toInt()),
@@ -72,17 +73,18 @@ class Ui(val ctx: Context, val p: Palette) {
                 Configuration.UI_MODE_NIGHT_YES
             val m = if (mode == ThemeMode.SYSTEM) (if (sysDark) ThemeMode.DARK else ThemeMode.WHITE) else mode
             return when (m) {
+                // Neutral greys (no colour tint), so the accent colour is the only colour.
                 ThemeMode.OLED -> Palette(
-                    true, 0xFF000000.toInt(), 0xFF0D0912.toInt(), 0xFF1A1324.toInt(),
-                    0xFFF6F0FF.toInt(), 0xFFA99CC2.toInt(), accent
+                    true, 0xFF000000.toInt(), 0xFF111111.toInt(), 0xFF1E1E1E.toInt(),
+                    0xFFF2F2F2.toInt(), 0xFF9A9A9F.toInt(), accent
                 )
                 ThemeMode.WHITE -> Palette(
-                    false, 0xFFF5F1FA.toInt(), 0xFFFFFFFF.toInt(), 0xFFECE5F5.toInt(),
-                    0xFF1B1026.toInt(), 0xFF6C5F82.toInt(), accent
+                    false, 0xFFF2F2F3.toInt(), 0xFFFFFFFF.toInt(), 0xFFE6E6E8.toInt(),
+                    0xFF18181B.toInt(), 0xFF6B6B70.toInt(), accent
                 )
                 else -> Palette(
-                    true, 0xFF130A1E.toInt(), 0xFF1F1030.toInt(), 0xFF2B1843.toInt(),
-                    0xFFF6F0FF.toInt(), 0xFFB5A8CE.toInt(), accent
+                    true, 0xFF121212.toInt(), 0xFF1C1C1E.toInt(), 0xFF2A2A2D.toInt(),
+                    0xFFF2F2F2.toInt(), 0xFF9A9A9F.toInt(), accent
                 )
             }
         }

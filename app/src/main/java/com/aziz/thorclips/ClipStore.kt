@@ -64,6 +64,15 @@ object ClipStore {
         return sorted.sortedByDescending { it.id.toString() in favs }
     }
 
+    /** The [n] newest clips (videos only), with their game names attached. Used by the home-screen widget. */
+    fun newest(ctx: Context, n: Int): List<Clip> {
+        val prefs = ClipsPrefs(ctx)
+        return query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies", false)
+            .sortedByDescending { it.dateSec }
+            .take(n)
+            .map { it.copy(game = prefs.gameFor(it.id), title = prefs.titleFor(it.id)) }
+    }
+
     fun applyGameFilter(ctx: Context, list: List<Clip>, prefs: ClipsPrefs): List<Clip> = when (val g = prefs.gameFilter) {
         null -> list
         UNKNOWN_GAME -> list.filter { gameName(ctx, it) == null }
