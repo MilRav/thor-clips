@@ -115,16 +115,50 @@
         <activity android:name=".ClipsSettingsActivity" android:exported="false" />
 
         <!-- Home-screen widget: newest clip or last 3. -->
+        <!-- Same widget in 4 sizes, for launchers that can't resize widgets (Cocoon). -->
         <receiver
             android:name=".ClipsWidget"
             android:exported="true"
-            android:label="Dual Clips">
+            android:label="Dual Clips · wide">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/clips_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".ClipsWidgetSmall"
+            android:exported="true"
+            android:label="Dual Clips · small">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clips_widget_small" />
+        </receiver>
+        <receiver
+            android:name=".ClipsWidgetTall"
+            android:exported="true"
+            android:label="Dual Clips · tall">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clips_widget_tall" />
+        </receiver>
+        <receiver
+            android:name=".ClipsWidgetBig"
+            android:exported="true"
+            android:label="Dual Clips · big">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clips_widget_big" />
         </receiver>
         <activity
             android:name=".WidgetConfigActivity"

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home-screen widget showing the newest clip (or the last 3). You pick which when adding it,
-     and can change it later (long-press the widget → settings, on Android 12+). -->
+<!-- Dual Clips widget, wide size. Same widget as the others; launchers that can't resize
+     widgets (like Cocoon) can pick this size from the widget list instead. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="180dp"
+    android:minWidth="250dp"
     android:minHeight="110dp"
-    android:targetCellWidth="3"
+    android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:minResizeWidth="110dp"
     android:minResizeHeight="80dp"

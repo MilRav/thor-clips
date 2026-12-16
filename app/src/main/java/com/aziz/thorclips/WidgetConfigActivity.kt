@@ -9,7 +9,7 @@ import android.widget.ScrollView
 
 /**
  * Opens when you add the clip widget (and when you change it later):
- * pick the latest clip (still or moving), the last 3 as a slideshow, or your favourites.
+ * what to show, and whether clips get a short moving preview.
  */
 class WidgetConfigActivity : Activity() {
 
@@ -23,32 +23,42 @@ class WidgetConfigActivity : Activity() {
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
 
+        var mode = ClipsWidget.mode(this, widgetId)
+        var moving = ClipsWidget.moving(this, widgetId)
+
         val ui = Ui(this, Settings(this).palette(this))
         ui.applyWindow(this)
         val col = ui.column()
         col.addView(ui.header("Clip widget", R.drawable.ic_myclips, null))
-        col.addView(ui.text("What should the widget show?", 16f).apply { setPadding(ui.dp(4), ui.dp(16), 0, ui.dp(4)) })
 
-        val current = ClipsWidget.mode(this, widgetId)
-        var first: android.view.View? = null
-        for (m in WidgetMode.values()) {
-            val b = if (m == current) ui.primaryButton(m.label) { pick(m) } else ui.secondaryButton(m.label) { pick(m) }
-            col.addView(b, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(10) })
-            if (m == current) first = b
+        val show = ui.settingRow("Show", { mode.label }) { r ->
+            ui.choose("Show", WidgetMode.values().map { it.label to it }, mode) { mode = it; r() }
         }
+        col.addView(show)
+        col.addView(ui.settingRow("Short moving preview", { if (moving) "On" else "Off" }) { r ->
+            moving = !moving; r()
+        })
         col.addView(ui.text(
-            "Moving preview flips through small pictures from the last few seconds of the clip " +
-                "(widgets can't play real video). Slideshows fade to the next clip every 6 seconds. " +
-                "Tap a clip on the widget to play it, or the title to open My Clips.",
+            "Moving preview flips through 8 small pictures from the last 2 seconds of each clip " +
+                "(widgets can't play real video). They're made once per clip and only move while the " +
+                "widget is on screen, so it stays light. Slideshows fade to the next clip every 6 seconds.",
+            13f, dim = true
+        ).apply { setPadding(ui.dp(4), ui.dp(10), 0, 0) })
+
+        col.addView(ui.primaryButton("Done") { save(mode, moving) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(18) })
+        col.addView(ui.text(
+            "Can't resize it (Cocoon)? Add a different size instead: in the widget list, Dual Clips comes as " +
+                "Small, Wide, Tall (good for DS / 3DS clips) and Big.",
             13f, dim = true
         ).apply { setPadding(ui.dp(4), ui.dp(16), 0, 0) })
         setContentView(ScrollView(this).apply { addView(col) })
-        first?.isFocusable = true
-        first?.requestFocus()
+        show.requestFocus()
     }
 
-    private fun pick(m: WidgetMode) {
-        ClipsWidget.setMode(this, widgetId, m)
+    private fun save(mode: WidgetMode, moving: Boolean) {
+        ClipsWidget.setMode(this, widgetId, mode)
+        ClipsWidget.setMoving(this, widgetId, moving)
         val mgr = AppWidgetManager.getInstance(this)
         val app = applicationContext
         val id = widgetId

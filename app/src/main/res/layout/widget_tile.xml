@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:autoStart="true"
-        android:flipInterval="200" />
+        android:flipInterval="250" />
 
     <TextView
         android:id="@+id/tile_title"
