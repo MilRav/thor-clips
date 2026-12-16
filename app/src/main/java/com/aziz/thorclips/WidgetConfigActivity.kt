@@ -5,10 +5,11 @@ import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
 import android.widget.LinearLayout
+import android.widget.ScrollView
 
 /**
  * Opens when you add the clip widget (and when you change it later):
- * pick "Latest clip" or "Last 3 clips".
+ * pick the latest clip (still or moving), the last 3 as a slideshow, or your favourites.
  */
 class WidgetConfigActivity : Activity() {
 
@@ -28,21 +29,26 @@ class WidgetConfigActivity : Activity() {
         col.addView(ui.header("Clip widget", R.drawable.ic_myclips, null))
         col.addView(ui.text("What should the widget show?", 16f).apply { setPadding(ui.dp(4), ui.dp(16), 0, ui.dp(4)) })
 
-        val current = ClipsWidget.count(this, widgetId)
-        fun option(label: String, n: Int) = (if (n == current) ui.primaryButton(label) { pick(n) }
-            else ui.secondaryButton(label) { pick(n) })
-        val one = option("Latest clip", 1)
-        col.addView(one, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(12) })
-        col.addView(option("Last 3 clips", 3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(12) })
-        col.addView(ui.text("Tap a preview on the widget to play it, or the title to open My Clips.", 13f, dim = true)
-            .apply { setPadding(ui.dp(4), ui.dp(16), 0, 0) })
-        setContentView(col)
-        one.isFocusable = true
-        one.requestFocus()
+        val current = ClipsWidget.mode(this, widgetId)
+        var first: android.view.View? = null
+        for (m in WidgetMode.values()) {
+            val b = if (m == current) ui.primaryButton(m.label) { pick(m) } else ui.secondaryButton(m.label) { pick(m) }
+            col.addView(b, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(10) })
+            if (m == current) first = b
+        }
+        col.addView(ui.text(
+            "Moving preview flips through small pictures from the last few seconds of the clip " +
+                "(widgets can't play real video). Slideshows fade to the next clip every 6 seconds. " +
+                "Tap a clip on the widget to play it, or the title to open My Clips.",
+            13f, dim = true
+        ).apply { setPadding(ui.dp(4), ui.dp(16), 0, 0) })
+        setContentView(ScrollView(this).apply { addView(col) })
+        first?.isFocusable = true
+        first?.requestFocus()
     }
 
-    private fun pick(n: Int) {
-        ClipsWidget.setCount(this, widgetId, n)
+    private fun pick(m: WidgetMode) {
+        ClipsWidget.setMode(this, widgetId, m)
         val mgr = AppWidgetManager.getInstance(this)
         val app = applicationContext
         val id = widgetId

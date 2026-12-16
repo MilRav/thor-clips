@@ -73,6 +73,19 @@ object ClipStore {
             .map { it.copy(game = prefs.gameFor(it.id), title = prefs.titleFor(it.id)) }
     }
 
+    /** Your favourite clips and screenshots, newest first (at most [max]). Used by the widget's Favourites slideshow. */
+    fun favourites(ctx: Context, max: Int): List<Clip> {
+        val prefs = ClipsPrefs(ctx)
+        val favs = prefs.favourites
+        if (favs.isEmpty()) return emptyList()
+        val all = query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies", false) +
+            query(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Pictures", true)
+        return all.filter { it.id.toString() in favs }
+            .sortedByDescending { it.dateSec }
+            .take(max)
+            .map { it.copy(game = prefs.gameFor(it.id), title = prefs.titleFor(it.id)) }
+    }
+
     fun applyGameFilter(ctx: Context, list: List<Clip>, prefs: ClipsPrefs): List<Clip> = when (val g = prefs.gameFilter) {
         null -> list
         UNKNOWN_GAME -> list.filter { gameName(ctx, it) == null }
