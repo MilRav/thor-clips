@@ -32,6 +32,8 @@ class ClipsActivity : Activity() {
 
     companion object {
         private const val REQ_DELETE = 30
+        private const val REQ_READ = 31
+        private const val REQ_WRITE = 32
     }
 
     private lateinit var prefs: ClipsPrefs
@@ -72,6 +74,40 @@ class ClipsActivity : Activity() {
             setContentView(build())
         }
         load()
+        askReadOnce()
+    }
+
+    /** What to do once Android lets us change a clip we didn't create (rename / remove voice). */
+    private var afterWrite: (() -> Unit)? = null
+    private var askedRead = false
+
+    /**
+     * Without "Photos and videos" access Android only shows the clips this install made itself,
+     * so after a reinstall your older clips would be missing. Ask once per visit if needed.
+     */
+    private fun askReadOnce() {
+        if (askedRead || ClipStore.canReadAll(this)) return
+        askedRead = true
+        ui.dialog().setTitle("Show all your clips?")
+            .setMessage("Android only lets Dual Clips see clips it saved since it was installed. " +
+                "To show older clips too (for example after reinstalling), allow access to videos and photos.")
+            .setPositiveButton("Allow") { _, _ -> requestPermissions(ClipStore.readPermissions(), REQ_READ) }
+            .setNegativeButton("Not now", null).show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_READ) load()
+    }
+
+    /** Runs [action] now if we may change [c], otherwise asks Android first and runs it after "Allow". */
+    private fun withWriteAccess(c: Clip, action: () -> Unit) {
+        if (ClipStore.isOurs(this, c)) { action(); return }
+        afterWrite = action
+        runCatching { ClipStore.askWrite(this, c, REQ_WRITE) }.onFailure {
+            afterWrite = null
+            Toast.makeText(this, "Android won't let Dual Clips change this file", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onDestroy() {
@@ -358,9 +394,12 @@ class ClipsActivity : Activity() {
         }
         ui.dialog().setTitle("Rename $kind").setView(box)
             .setPositiveButton("Save") { _, _ ->
-                val ok = runCatching { ClipStore.rename(this, c, input.text.toString()) }.getOrDefault(false)
-                if (!ok) Toast.makeText(this, "Couldn't rename this $kind", Toast.LENGTH_SHORT).show()
-                load()
+                val newName = input.text.toString()
+                withWriteAccess(c) {
+                    val ok = runCatching { ClipStore.rename(this, c, newName) }.getOrDefault(false)
+                    if (!ok) Toast.makeText(this, "Couldn't rename this $kind", Toast.LENGTH_SHORT).show()
+                    load()
+                }
             }
             .setNegativeButton("Cancel", null).show()
         input.requestFocus()
@@ -393,18 +432,20 @@ class ClipsActivity : Activity() {
     private fun removeVoice(c: Clip) {
         ui.dialog().setTitle("Remove your voice from this clip?")
             .setMessage("Keeps the game and voice-chat audio, drops your mic. This can't be undone.")
-            .setPositiveButton("Remove") { _, _ ->
-                Toast.makeText(this, "Removing your voice…", Toast.LENGTH_SHORT).show()
-                Executors.newSingleThreadExecutor().execute {
-                    val ok = runCatching { ClipStore.removeMic(this, c) }.getOrDefault(false)
-                    if (ok) prefs.setHasMic(c.id, false)
-                    main.post {
-                        Toast.makeText(this, if (ok) "Your voice was removed" else "Couldn't remove it from this clip", Toast.LENGTH_SHORT).show()
-                        load()
-                    }
-                }
-            }
+            .setPositiveButton("Remove") { _, _ -> withWriteAccess(c) { removeVoiceNow(c) } }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun removeVoiceNow(c: Clip) {
+        Toast.makeText(this, "Removing your voice…", Toast.LENGTH_SHORT).show()
+        Executors.newSingleThreadExecutor().execute {
+            val ok = runCatching { ClipStore.removeMic(this, c) }.getOrDefault(false)
+            if (ok) prefs.setHasMic(c.id, false)
+            main.post {
+                Toast.makeText(this, if (ok) "Your voice was removed" else "Couldn't remove it from this clip", Toast.LENGTH_SHORT).show()
+                load()
+            }
+        }
     }
 
     private fun toggleFav(c: Clip) {
@@ -434,6 +475,11 @@ class ClipsActivity : Activity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_DELETE) load()
+        if (requestCode == REQ_WRITE) {
+            val action = afterWrite
+            afterWrite = null
+            if (resultCode == RESULT_OK) action?.invoke()
+        }
     }
 
     // ------------------------------------------------------------------ grid items

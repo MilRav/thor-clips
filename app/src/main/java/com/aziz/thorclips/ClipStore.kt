@@ -40,6 +40,42 @@ data class Clip(
 /** Reading, renaming, deleting and trimming clips in Movies/DualClips (and the old ThorClips folder). */
 object ClipStore {
 
+    // ---------------------------------------------------------------- access to older clips
+
+    /** Permissions needed to see clips Dual Clips didn't create itself (e.g. after a reinstall). */
+    fun readPermissions(): Array<String> =
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_MEDIA_IMAGES)
+        else arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    fun canReadAll(ctx: Context): Boolean = readPermissions().all {
+        ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** True if this install of Dual Clips created the file (then it can rename/change it without asking). */
+    fun isOurs(ctx: Context, c: Clip): Boolean = runCatching {
+        ctx.contentResolver.query(c.uri, arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME), null, null, null)?.use { cur ->
+            cur.moveToFirst() && cur.getString(0) == ctx.packageName
+        } ?: false
+    }.getOrDefault(false)
+
+    /** Asks Android for permission to change a clip we didn't create; the answer comes in onActivityResult. */
+    fun askWrite(a: Activity, c: Clip, requestCode: Int) {
+        val pi = MediaStore.createWriteRequest(a.contentResolver, listOf(c.uri))
+        a.startIntentSenderForResult(pi.intentSender, requestCode, null, 0, 0, 0)
+    }
+
+    /**
+     * The game a file name starts with ("Mario Kart DS_DualClip_20261216_173600.mp4" → "Mario Kart DS").
+     * Used when the app has no saved game for a clip, e.g. after a reinstall wiped its data.
+     */
+    fun gameFromFileName(name: String): String? =
+        Regex("""^(.+?)_Dual(?:Clip|Shot)_\d{8}_\d{6}""").find(name)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
+
+    /** Adds the saved game/title tags (or the game from the file name) to a clip. */
+    fun withTags(c: Clip, prefs: ClipsPrefs): Clip =
+        c.copy(game = prefs.gameFor(c.id), title = prefs.titleFor(c.id) ?: gameFromFileName(c.name))
+
     fun list(ctx: Context, prefs: ClipsPrefs): List<Clip> = applyGameFilter(ctx, listAll(ctx, prefs), prefs)
 
     /** Everything matching the Clips/Screenshots filter, sorted, with games attached (no game filter). */
@@ -48,7 +84,7 @@ object ClipStore {
         val f = prefs.filter
         if (f != LibraryFilter.SHOTS) out += query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies", false)
         if (f != LibraryFilter.CLIPS) out += query(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Pictures", true)
-        val withGames = out.map { it.copy(game = prefs.gameFor(it.id), title = prefs.titleFor(it.id)) }
+        val withGames = out.map { withTags(it, prefs) }
         val favs = prefs.favourites
         val sorted = when (prefs.sort) {
             SortOrder.NEWEST -> withGames.sortedByDescending { it.dateSec }
@@ -70,7 +106,7 @@ object ClipStore {
         return query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies", false)
             .sortedByDescending { it.dateSec }
             .take(n)
-            .map { it.copy(game = prefs.gameFor(it.id), title = prefs.titleFor(it.id)) }
+            .map { withTags(it, prefs) }
     }
 
     /** Your favourite clips and screenshots, newest first (at most [max]). Used by the widget's Favourites slideshow. */
@@ -83,7 +119,7 @@ object ClipStore {
         return all.filter { it.id.toString() in favs }
             .sortedByDescending { it.dateSec }
             .take(max)
-            .map { it.copy(game = prefs.gameFor(it.id), title = prefs.titleFor(it.id)) }
+            .map { withTags(it, prefs) }
     }
 
     fun applyGameFilter(ctx: Context, list: List<Clip>, prefs: ClipsPrefs): List<Clip> = when (val g = prefs.gameFilter) {
@@ -420,7 +456,7 @@ object ClipStore {
         }
         }
         val app = prefs.gameFor(c.id)?.let { gameLabel(ctx, it) }
-        val title = prefs.titleFor(c.id)
+        val title = prefs.titleFor(c.id) ?: gameFromFileName(c.name)
         val game = when {
             title != null && app != null -> "$title ($app)"
             else -> title ?: app ?: "Unknown"

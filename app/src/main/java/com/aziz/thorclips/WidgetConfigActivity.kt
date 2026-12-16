@@ -48,8 +48,8 @@ class WidgetConfigActivity : Activity() {
         col.addView(ui.primaryButton("Done") { save(mode, moving) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(18) })
         col.addView(ui.text(
-            "Can't resize it (Cocoon)? Add a different size instead: in the widget list, Dual Clips comes as " +
-                "Small, Wide, Tall (good for DS / 3DS clips) and Big.",
+            "Resize it in Cocoon: Start → Edit Grid, select the widget, press Y. It can go from 2×1 up to " +
+                "nearly the whole screen, as long as there's free space next to it. Tall is great for DS / 3DS clips.",
             13f, dim = true
         ).apply { setPadding(ui.dp(4), ui.dp(16), 0, 0) })
         setContentView(ScrollView(this).apply { addView(col) })

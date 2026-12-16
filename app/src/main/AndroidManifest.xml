@@ -8,6 +8,13 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- To see clips that Dual Clips didn't create itself, e.g. after reinstalling the app
+         (Android forgets who made a file when the app that made it is removed). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <!-- Android 11+ hides other apps unless we say which ones we need to see:
          launchers (so Cocoon isn't mistaken for a game), launchable apps (game names),
@@ -115,50 +122,17 @@
         <activity android:name=".ClipsSettingsActivity" android:exported="false" />
 
         <!-- Home-screen widget: newest clip or last 3. -->
-        <!-- Same widget in 4 sizes, for launchers that can't resize widgets (Cocoon). -->
+        <!-- Home-screen widget: newest clip, last 3 or favourites. Resizable. -->
         <receiver
             android:name=".ClipsWidget"
             android:exported="true"
-            android:label="Dual Clips · wide">
+            android:label="Dual Clips">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/clips_widget_info" />
-        </receiver>
-        <receiver
-            android:name=".ClipsWidgetSmall"
-            android:exported="true"
-            android:label="Dual Clips · small">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/clips_widget_small" />
-        </receiver>
-        <receiver
-            android:name=".ClipsWidgetTall"
-            android:exported="true"
-            android:label="Dual Clips · tall">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/clips_widget_tall" />
-        </receiver>
-        <receiver
-            android:name=".ClipsWidgetBig"
-            android:exported="true"
-            android:label="Dual Clips · big">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/clips_widget_big" />
         </receiver>
         <activity
             android:name=".WidgetConfigActivity"

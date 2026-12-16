@@ -27,10 +27,10 @@ enum class WidgetMode(val label: String, val header: String) {
  * My Clips is opened, moving-preview frames are made once per clip and kept small, and the
  * launcher only animates it while it's on screen.
  *
- * Some launchers (like Cocoon) can't resize widgets, so it comes in fixed sizes too:
- * the subclasses below, each with its own size in res/xml.
+ * Resizable from 2×1 up to (almost) a full screen; it tells the launcher its smallest and largest
+ * size, which launchers like Cocoon use to offer sizes (Edit Grid → select it → Y).
  */
-open class ClipsWidget : AppWidgetProvider() {
+class ClipsWidget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         // Loading previews takes a moment, so do it off the main thread.
@@ -55,11 +55,7 @@ open class ClipsWidget : AppWidgetProvider() {
     }
 
     companion object {
-        /** Every size of the widget (see AndroidManifest + res/xml/clips_widget_*.xml). */
-        private val PROVIDERS = listOf(
-            ClipsWidget::class.java, ClipsWidgetSmall::class.java,
-            ClipsWidgetTall::class.java, ClipsWidgetBig::class.java,
-        )
+        private val PROVIDERS = listOf(ClipsWidget::class.java)
 
         /** Most favourites in one slideshow (each picture uses memory the launcher limits). */
         private const val MAX_FAVOURITES = 8
@@ -204,8 +200,3 @@ open class ClipsWidget : AppWidgetProvider() {
         }
     }
 }
-
-/** Fixed sizes for launchers that can't resize widgets (Cocoon…). Same widget, different default size. */
-class ClipsWidgetSmall : ClipsWidget()
-class ClipsWidgetTall : ClipsWidget()
-class ClipsWidgetBig : ClipsWidget()

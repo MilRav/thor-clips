@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dual Clips widget, wide size. Same widget as the others; launchers that can't resize
-     widgets (like Cocoon) can pick this size from the widget list instead. -->
+<!-- Dual Clips home-screen widget. You pick what it shows when adding it, and can change it later.
+     Resizable: min/maxResize tell the launcher every size it may offer (Cocoon: Edit Grid → select → Y).
+     Without maxResize some launchers treat the starting size as the biggest. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="250dp"
+    android:minWidth="180dp"
     android:minHeight="110dp"
-    android:targetCellWidth="4"
+    android:targetCellWidth="3"
     android:targetCellHeight="2"
     android:minResizeWidth="110dp"
-    android:minResizeHeight="80dp"
+    android:minResizeHeight="40dp"
+    android:maxResizeWidth="1600dp"
+    android:maxResizeHeight="1200dp"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/widget_clips"
