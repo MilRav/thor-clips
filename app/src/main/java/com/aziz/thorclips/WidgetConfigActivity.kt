@@ -26,6 +26,8 @@ class WidgetConfigActivity : Activity() {
         var mode = ClipsWidget.mode(this, widgetId)
         var moving = ClipsWidget.moving(this, widgetId)
         var quality = ClipsWidget.quality(this, widgetId)
+        var length = ClipsWidget.length(this, widgetId)
+        var part = ClipsWidget.part(this, widgetId)
         var tap = ClipsWidget.tap(this, widgetId)
 
         val ui = Ui(this, Settings(this).palette(this))
@@ -40,6 +42,12 @@ class WidgetConfigActivity : Activity() {
         col.addView(ui.settingRow("Short moving preview", { if (moving) "On" else "Off" }) { r ->
             moving = !moving; r()
         })
+        col.addView(ui.settingRow("Preview length", { length.label }) { r ->
+            ui.choose("Preview length", PreviewLength.values().map { it.label to it }, length) { length = it; r() }
+        })
+        col.addView(ui.settingRow("Preview from", { part.label }) { r ->
+            ui.choose("Which part of the clip", PreviewPart.values().map { it.label to it }, part) { part = it; r() }
+        })
         col.addView(ui.settingRow("Preview smoothness", { quality.label }) { r ->
             ui.choose("Preview smoothness", PreviewQuality.values().map { "${it.label} — ${it.note}" to it }, quality) {
                 quality = it; r()
@@ -49,15 +57,16 @@ class WidgetConfigActivity : Activity() {
             ui.choose("Pressing A or tapping the widget", WidgetTap.values().map { it.label to it }, tap) { tap = it; r() }
         })
         col.addView(ui.text(
-            "Moving preview flips through small pictures from the last 2 seconds of each clip " +
-                "(widgets can't play real video). Light uses 8, Smooth 16 and Extra smooth 24 — smoother " +
-                "uses more memory and takes longer to make after saving (in the background). They're made " +
-                "once per clip and only move while the widget is on screen. If too many moving clips don't " +
-                "fit in memory, the extra ones show as stills. Slideshows fade to the next clip every 6 seconds.",
+            "Moving preview flips through small pictures from each clip (widgets can't play real video). " +
+                "Android gives widgets little picture memory, so long previews (and slideshows) can't keep " +
+                "every picture: the pictures get spread out and the preview plays sped up. " +
+                "Smoother and longer previews use more memory and take longer to make after saving " +
+                "(in the background, one clip at a time). Random picks change at most every 30 minutes, " +
+                "when you save a clip or open My Clips. Slideshows fade to the next clip every 6 seconds.",
             13f, dim = true
         ).apply { setPadding(ui.dp(4), ui.dp(10), 0, 0) })
 
-        col.addView(ui.primaryButton("Done") { save(mode, moving, quality, tap) },
+        col.addView(ui.primaryButton("Done") { save(mode, moving, quality, tap, length, part) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(18) })
         col.addView(ui.text(
             "Resize it in Cocoon: Start → Edit Grid, select the widget, press Y. It can go from 1×1 up to " +
@@ -69,7 +78,13 @@ class WidgetConfigActivity : Activity() {
         show.requestFocus()
     }
 
-    private fun save(mode: WidgetMode, moving: Boolean, quality: PreviewQuality, tap: WidgetTap) {
+    private fun save(
+        mode: WidgetMode, moving: Boolean, quality: PreviewQuality, tap: WidgetTap,
+        length: PreviewLength, part: PreviewPart,
+    ) {
+        ClipsWidget.setLength(this, widgetId, length)
+        ClipsWidget.setPart(this, widgetId, part)
+        ClipsWidget.reshuffle(this, widgetId) // new settings: new random picks right away
         ClipsWidget.setMode(this, widgetId, mode)
         ClipsWidget.setMoving(this, widgetId, moving)
         ClipsWidget.setQuality(this, widgetId, quality)

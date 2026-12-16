@@ -17,6 +17,7 @@ enum class WidgetMode(val label: String, val header: String) {
     LATEST("Latest clip", "Latest clip"),
     LAST3("Last 3 clips (slideshow)", "Latest clips"),
     FAVOURITES("Favourites (slideshow)", "Favourites"),
+    RANDOM("Random clips (slideshow)", "Random clips"),
 }
 
 /** What pressing A on (or tapping) the widget does. */
@@ -30,8 +31,8 @@ enum class WidgetTap(val label: String) {
  * each as a still or a short moving preview. Tap a clip to play it, tap the title to open My Clips.
  *
  * Kept light: nothing runs in the background on a timer. It only redraws when a clip is saved or
- * My Clips is opened, moving-preview frames are made once per clip and kept small, and the
- * launcher only animates it while it's on screen.
+ * My Clips is opened (random picks reshuffle then, at most every [SHUFFLE_MS]), moving-preview
+ * frames are made once per clip and kept small, and the launcher only animates it while it's on screen.
  *
  * Resizable from 2×1 up to (almost) a full screen; it tells the launcher its smallest and largest
  * size, which launchers like Cocoon use to offer sizes (Edit Grid → select it → Y).
@@ -56,16 +57,21 @@ class ClipsWidget : AppWidgetProvider() {
 
     override fun onDeleted(ctx: Context, ids: IntArray) {
         val e = prefs(ctx).edit()
-        ids.forEach { e.remove("mode_$it"); e.remove("count_$it"); e.remove("moving_$it"); e.remove("quality_$it"); e.remove("tap_$it") }
+        ids.forEach { id ->
+            listOf("mode", "count", "moving", "quality", "tap", "length", "part", "seed", "seed_at").forEach { e.remove("${it}_$id") }
+        }
         e.apply()
     }
 
     companion object {
         private val PROVIDERS = listOf(ClipsWidget::class.java)
 
-        /** Most favourites in one slideshow (each picture uses memory the launcher limits). */
+        /** Most favourites / random clips in one slideshow (each picture uses memory the launcher limits). */
         private const val MAX_FAVOURITES = 8
         private const val MAX_FAVOURITES_MOVING = 4
+
+        /** Random picks change at most this often (when the widget redraws: saving a clip, opening My Clips). */
+        private const val SHUFFLE_MS = 30 * 60_000L
 
         /**
          * Stay under the launcher's picture-memory limit for one widget (Android allows about
@@ -119,6 +125,37 @@ class ClipsWidget : AppWidgetProvider() {
 
         fun setQuality(ctx: Context, id: Int, q: PreviewQuality) = prefs(ctx).edit().putString("quality_$id", q.name).apply()
 
+        fun length(ctx: Context, id: Int): PreviewLength =
+            runCatching { PreviewLength.valueOf(prefs(ctx).getString("length_$id", "S2")!!) }.getOrDefault(PreviewLength.S2)
+
+        fun setLength(ctx: Context, id: Int, l: PreviewLength) = prefs(ctx).edit().putString("length_$id", l.name).apply()
+
+        fun part(ctx: Context, id: Int): PreviewPart =
+            runCatching { PreviewPart.valueOf(prefs(ctx).getString("part_$id", "END")!!) }.getOrDefault(PreviewPart.END)
+
+        fun setPart(ctx: Context, id: Int, p: PreviewPart) = prefs(ctx).edit().putString("part_$id", p.name).apply()
+
+        /** Does widget [id] pick anything at random (clips or the part of a clip)? */
+        private fun usesRandom(ctx: Context, id: Int) =
+            mode(ctx, id) == WidgetMode.RANDOM || (moving(ctx, id) && part(ctx, id) == PreviewPart.RANDOM)
+
+        private fun shuffleDue(ctx: Context, id: Int) =
+            System.currentTimeMillis() - prefs(ctx).getLong("seed_at_$id", 0) > SHUFFLE_MS
+
+        /** Random seed of widget [id]; a new one when the old one is older than [SHUFFLE_MS] (or [reshuffle]). */
+        private fun seed(ctx: Context, id: Int, reshuffle: Boolean = false): Long {
+            val p = prefs(ctx)
+            if (reshuffle || shuffleDue(ctx, id) || !p.contains("seed_$id")) {
+                val s = java.util.Random().nextLong()
+                p.edit().putLong("seed_$id", s).putLong("seed_at_$id", System.currentTimeMillis()).apply()
+                return s
+            }
+            return p.getLong("seed_$id", 0)
+        }
+
+        /** Makes the next redraw of widget [id] pick new random clips/parts (after changing its settings). */
+        fun reshuffle(ctx: Context, id: Int) { seed(ctx, id, reshuffle = true) }
+
         fun tap(ctx: Context, id: Int): WidgetTap =
             runCatching { WidgetTap.valueOf(prefs(ctx).getString("tap_$id", "OPEN_CLIPS")!!) }.getOrDefault(WidgetTap.OPEN_CLIPS)
 
@@ -156,7 +193,9 @@ class ClipsWidget : AppWidgetProvider() {
                     val newest = ClipStore.newest(app, 3).joinToString(",") { "${it.id}:${it.name}:${it.title}" }
                     val sig = "$newest|$favs"
                     val p = prefs(app)
-                    if (p.getString("last_sig", null) != sig) {
+                    // Widgets with random picks also redraw (reshuffle) when their picks are old enough.
+                    val shuffle = allIds(app, mgr).any { (_, ids) -> ids.any { usesRandom(app, it) && shuffleDue(app, it) } }
+                    if (p.getString("last_sig", null) != sig || shuffle) {
                         p.edit().putString("last_sig", sig).apply()
                         refresh(app)
                     }
@@ -169,6 +208,9 @@ class ClipsWidget : AppWidgetProvider() {
             val mode = mode(ctx, id)
             val wantMoving = moving(ctx, id) && !forceStill
             val quality = quality(ctx, id)
+            val length = length(ctx, id)
+            val part = part(ctx, id)
+            val seed = if (usesRandom(ctx, id)) seed(ctx, id) else 0L
             val tapPlays = tap(ctx, id) == WidgetTap.PLAY
             val p = Settings(ctx).palette(ctx)
             val clips = runCatching {
@@ -176,6 +218,7 @@ class ClipsWidget : AppWidgetProvider() {
                     WidgetMode.LATEST -> ClipStore.newest(ctx, 1)
                     WidgetMode.LAST3 -> ClipStore.newest(ctx, 3)
                     WidgetMode.FAVOURITES -> ClipStore.favourites(ctx, if (wantMoving) MAX_FAVOURITES_MOVING else MAX_FAVOURITES)
+                    WidgetMode.RANDOM -> ClipStore.randomClips(ctx, if (wantMoving) MAX_FAVOURITES_MOVING else MAX_FAVOURITES, seed)
                 }
             }.getOrDefault(emptyList())
             val rv = RemoteViews(ctx.packageName, R.layout.widget_clips)
@@ -215,15 +258,18 @@ class ClipsWidget : AppWidgetProvider() {
             val frameWidth = if (clips.size > 1) WidgetFrames.SMALL_WIDTH else WidgetFrames.WIDTH
 
             var bytes = 0L
-            val missing = ArrayList<Clip>()
+            val missing = ArrayList<Pair<Clip, FrameSpec>>()
+            val budget = memoryBudget(ctx, quality)
+            val movingCount = clips.count { !it.isImage }.coerceAtLeast(1)
             for ((i, c) in clips.withIndex()) {
                 val tile = RemoteViews(ctx.packageName, tileLayout(quality))
                 var frames: List<Bitmap>? = null
                 if (wantMoving && !c.isImage) {
-                    frames = WidgetFrames.load(ctx, c.id, frameWidth, quality)
-                    if (frames == null && !WidgetFrames.tried(ctx, c.id, frameWidth, quality)) missing += c
+                    val spec = frameSpec(c, frameWidth, quality, length, part, seed, budget / movingCount)
+                    frames = WidgetFrames.load(ctx, c.id, spec)
+                    if (frames == null && !WidgetFrames.tried(ctx, c.id, spec)) missing += c to spec
                     // Over budget: show this one as a still instead.
-                    if (frames != null && bytes + frames.sumOf { it.byteCount.toLong() } > memoryBudget(ctx, quality)) frames = null
+                    if (frames != null && bytes + frames.sumOf { it.byteCount.toLong() } > budget) frames = null
                 }
                 if (frames != null) {
                     frames.forEach { tile.addView(R.id.tile_frames, frame(ctx, it)) }
@@ -257,7 +303,35 @@ class ClipsWidget : AppWidgetProvider() {
                 return
             }
             // Moving frames not made yet: stills for now; make them one by one in the background, then redraw once.
-            if (missing.isNotEmpty()) WidgetFrames.prepare(ctx, missing, frameWidth, quality) { refresh(ctx) }
+            if (missing.isNotEmpty()) WidgetFrames.prepare(ctx, missing) { refresh(ctx) }
+        }
+
+        /**
+         * Which frames to take from [c]: [length] of the clip from the chosen [part], at the
+         * smoothness's pictures-per-second, but never more pictures than fit in [clipBudget]
+         * bytes. If they don't all fit, the frames are spread out, so a long preview plays sped up.
+         */
+        private fun frameSpec(
+            c: Clip, width: Int, q: PreviewQuality, length: PreviewLength, part: PreviewPart, seed: Long, clipBudget: Long,
+        ): FrameSpec {
+            val dur = (c.durationMs - 300).coerceAtLeast(500) // skip the very last moment (often a dark frame)
+            val len = if (length.ms <= 0) dur else minOf(length.ms, dur)
+            val wanted = (len * q.fps / 1000 + 1).toInt()
+            val h = if (c.width > 0 && c.height > 0) (width.toLong() * c.height / c.width).toInt().coerceIn(100, width * 2) else width * 9 / 16
+            val perFrame = width.toLong() * h * 2 // 16-bit pictures
+            val fit = (clipBudget / perFrame).toInt()
+            val count = minOf(wanted, fit, WidgetFrames.MAX_COUNT).coerceAtLeast(2)
+            val step = (len / (count - 1)).coerceAtLeast(1)
+            val room = (dur - len).coerceAtLeast(0)
+            val start = when (part) {
+                PreviewPart.END -> room
+                PreviewPart.START -> 0L
+                PreviewPart.MIDDLE -> room / 2
+                PreviewPart.RANDOM -> if (room == 0L) 0L else
+                    // Same seed + clip → same part until the next shuffle; rounded so the cache can be reused.
+                    (java.util.Random(seed xor c.id).nextDouble() * room).toLong() / 100 * 100
+            }
+            return FrameSpec(count, step, start, width)
         }
 
         private fun pad(ctx: Context, tiny: Boolean) = ((if (tiny) 4 else 10) * ctx.resources.displayMetrics.density).toInt()

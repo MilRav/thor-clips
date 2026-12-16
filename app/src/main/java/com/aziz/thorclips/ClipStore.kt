@@ -122,6 +122,16 @@ object ClipStore {
             .map { withTags(it, prefs) }
     }
 
+    /** [n] random clips (videos only), the same ones for the same [seed]. Used by the widget's Random slideshow. */
+    fun randomClips(ctx: Context, n: Int, seed: Long): List<Clip> {
+        val prefs = ClipsPrefs(ctx)
+        return query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies", false)
+            .sortedBy { it.id }
+            .shuffled(java.util.Random(seed))
+            .take(n)
+            .map { withTags(it, prefs) }
+    }
+
     fun applyGameFilter(ctx: Context, list: List<Clip>, prefs: ClipsPrefs): List<Clip> = when (val g = prefs.gameFilter) {
         null -> list
         UNKNOWN_GAME -> list.filter { gameName(ctx, it) == null }
