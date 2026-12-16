@@ -89,6 +89,37 @@ class CaptureUserService() : ICaptureService.Stub() {
         }
     }
 
+    override fun launchedContent(pkg: String): String {
+        return try {
+            val proc = Runtime.getRuntime().exec(arrayOf("dumpsys", "activity", "activities"))
+            val text = proc.inputStream.bufferedReader().use { it.readText() }
+            proc.waitFor()
+            findLaunchData(text, pkg)
+        } catch (t: Throwable) {
+            note("launchedContent failed: $t")
+            ""
+        }
+    }
+
+    /**
+     * "dumpsys activity activities" lists tasks topmost first. Each activity looks like
+     *   * Hist  #0: ActivityRecord{1a2b u0 me.magnum.melonds/.ui.emulator.EmulatorActivity t42}
+     *       intent={act=android.intent.action.VIEW dat=content://…/Mario%20Kart.nds flg=… cmp=…}
+     * We return the first data URI found for an activity of [pkg].
+     */
+    private fun findLaunchData(text: String, pkg: String): String {
+        var current: String? = null
+        for (line in text.lineSequence()) {
+            RX_ACTIVITY.find(line)?.let { current = it.groupValues[1] }
+            if (current != pkg) continue
+            if (!line.contains("intent={") && !line.contains("baseIntent=") && !line.contains("Intent {")) continue
+            val dat = RX_DATA.find(line)?.groupValues?.get(1)?.trim() ?: continue
+            if (dat.endsWith("...")) continue // Android hid the path
+            return dat
+        }
+        return ""
+    }
+
     /**
      * Walks the "dumpsys window windows" output (topmost window first) and keeps
      * visible windows with their display, owning package and window type.
@@ -215,5 +246,7 @@ class CaptureUserService() : ICaptureService.Stub() {
         private val RX_DISPLAY = Regex("""mDisplayId=(\d+)""")
         private val RX_PACKAGE = Regex("""\bpackage=(\S+)""")
         private val RX_TYPE = Regex("""\bty=(\w+)""")
+        private val RX_ACTIVITY = Regex("""ActivityRecord\{[0-9a-f]+ u\d+ ([^/\s}]+)/""")
+        private val RX_DATA = Regex("""\bdat=(.+?)(?= (?:typ|flg|cmp|pkg|sel|act|launchParam|clip|bnds)=| \(has |\}|$)""")
     }
 }

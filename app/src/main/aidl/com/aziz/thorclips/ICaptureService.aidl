@@ -33,4 +33,8 @@ interface ICaptureService {
     boolean screenshot(in ParcelFileDescriptor fd) = 9;
     // Helper log lines since the last call.
     String takeLog() = 10;
+
+    // The file (data URI) the newest window of this app was opened with, e.g. the ROM an
+    // emulator was launched with from a frontend like Cocoon. "" if there is none.
+    String launchedContent(String pkg) = 11;
 }

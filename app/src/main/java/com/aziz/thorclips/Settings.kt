@@ -57,7 +57,10 @@ class Settings(context: Context) {
         get() = runCatching { Combo.valueOf(prefs.getString("combo_shot", "SELECT_R3")!!) }.getOrDefault(Combo.SELECT_R3)
         set(v) = prefs.edit().putString("combo_shot", v.name).apply()
 
-    /** Put the game's name at the start of new file names, e.g. "Mario Kart 8_DualClip_20261216_173600.mp4". */
+    /**
+     * Put the game's name at the start of new file names, e.g. "Mario Kart DS_DualClip_20261216_173600.mp4".
+     * For emulators this is the ROM's name when it can be found, otherwise the emulator's name.
+     */
     var gameInName: Boolean
         get() = prefs.getBoolean("game_in_name", true)
         set(v) = prefs.edit().putBoolean("game_in_name", v).apply()
@@ -214,13 +217,23 @@ class ClipsPrefs(context: Context) {
     fun hasMic(id: Long): Boolean = prefs.getBoolean("mic_$id", false)
     fun setHasMic(id: Long, v: Boolean) = prefs.edit().putBoolean("mic_$id", v).apply()
 
-    /** Only show clips from this game (package name). null = all games, [UNKNOWN_GAME] = clips with no game. */
+    /** Only show clips from this game (its shown name). null = all games, [UNKNOWN_GAME] = clips with no game. */
     var gameFilter: String?
         get() = prefs.getString("game_filter", null)
         set(v) = prefs.edit().putString("game_filter", v).apply()
 
     fun gameFor(id: Long): String? = prefs.getString("game_$id", null)
     fun setGame(id: Long, pkg: String) = prefs.edit().putString("game_$id", pkg).apply()
+
+    /** Game name read from the file an emulator opened ("Mario Kart DS"), if any. */
+    fun titleFor(id: Long): String? = prefs.getString("title_$id", null)
+    fun setTitle(id: Long, title: String) = prefs.edit().putString("title_$id", title).apply()
+
+    /** Copies the game + title tags from one clip to another (export, trim). */
+    fun copyTags(from: Long, to: Long) {
+        gameFor(from)?.let { setGame(to, it) }
+        titleFor(from)?.let { setTitle(to, it) }
+    }
 
     fun palette(ctx: Context) = Ui.palette(ctx, theme, accent)
 }

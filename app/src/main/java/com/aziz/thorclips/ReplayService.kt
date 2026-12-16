@@ -142,6 +142,8 @@ class ReplayService : Service() {
     @Volatile private var lastGame: String? = null
     /** Game at the moment the clip button was pressed; used for the clip's file name. */
     @Volatile private var saveGame: String? = null
+    /** ROM name of the game being saved (emulators), looked up while saving. */
+    @Volatile private var saveTitle: String? = null
     private var screenOn = true
 
     private var audio: AudioCapture? = null
@@ -878,6 +880,20 @@ class ReplayService : Service() {
 
     // ---------------------------------------------------------------- saving
 
+    /**
+     * For emulators: asks the Shizuku helper which file [pkg] was opened with (e.g. the ROM Cocoon
+     * launched) and turns it into a game name. null for normal Android games or when it can't tell.
+     * Runs a dumpsys, so call it off the main thread.
+     */
+    private fun romTitleFor(pkg: String?): String? {
+        if (pkg == null) return null
+        val cap = capture ?: return null
+        val data = runCatching { cap.launchedContent(pkg) }.getOrNull()
+        val title = ClipStore.romTitle(data)
+        EventLog.add("game file for $pkg: ${data?.takeIf { it.isNotEmpty() }?.take(160) ?: "none"} → ${title ?: "app name"}")
+        return title
+    }
+
     fun requestSave() {
         main.post { saveClip() }
     }
@@ -898,7 +914,9 @@ class ReplayService : Service() {
             }
             saveExecutor.execute {
                 try {
-                    val name = ClipStore.newFileName(this, "DualShot", "png", lastGame)
+                    val game = lastGame
+                    val title = romTitleFor(game)
+                    val name = ClipStore.newFileName(this, "DualShot", "png", game, title)
                     val values = ContentValues().apply {
                         put(MediaStore.Images.Media.DISPLAY_NAME, name)
                         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -910,7 +928,8 @@ class ReplayService : Service() {
                     contentResolver.openOutputStream(uri)!!.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                     values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0)
                     contentResolver.update(uri, values, null, null)
-                    lastGame?.let { clipsPrefs.setGame(ContentUris.parseId(uri), it) }
+                    game?.let { clipsPrefs.setGame(ContentUris.parseId(uri), it) }
+                    title?.let { clipsPrefs.setTitle(ContentUris.parseId(uri), it) }
                     EventLog.add("screenshot saved ${bmp.width}x${bmp.height}")
                     feedback.onScreenshotSaved()
                 } catch (t: Throwable) {
@@ -962,8 +981,11 @@ class ReplayService : Service() {
             var err: String? = null
             var id = -1L
             try {
+                val title = romTitleFor(game)
+                saveTitle = title
                 id = writeMp4(ring, video, vFmt, aRing, aud, aFmt, base)
                 if (game != null) clipsPrefs.setGame(id, game)
+                if (title != null) clipsPrefs.setTitle(id, title)
                 ok = true
             } catch (t: Throwable) {
                 Log.e(TAG, "save failed", t)
@@ -1006,6 +1028,9 @@ class ReplayService : Service() {
                 )
                 val base = try { cap.saveClip(pfd, seconds) } finally { runCatching { pfd.close() } }
                 if (base < 0) throw IllegalStateException("nothing recorded yet")
+                // Look up the ROM only after the helper grabbed the video, so the clip isn't delayed.
+                val title = romTitleFor(game)
+                saveTitle = title
                 val m = mic
                 val mFmt = m?.format
                 if (m != null && mFmt != null) {
@@ -1014,6 +1039,7 @@ class ReplayService : Service() {
                         id = r.first; len = r.second
                         clipsPrefs.setHasMic(id, true)
                         if (game != null) clipsPrefs.setGame(id, game)
+                        if (title != null) clipsPrefs.setTitle(id, title)
                         finishSave(id, len, null)
                         return@execute
                     }
@@ -1026,6 +1052,7 @@ class ReplayService : Service() {
                     aRing?.unpin()
                 }
                 if (game != null) clipsPrefs.setGame(id, game)
+                if (title != null) clipsPrefs.setTitle(id, title)
             } catch (t: Throwable) {
                 err = t.message ?: t.toString()
             } finally {
@@ -1061,7 +1088,7 @@ class ReplayService : Service() {
             val gamePcm = if (aT >= 0) AudioMixer.decodeTrack(tmp, aT) else null
             val lengthUs = if (durUs > 0) durUs else (micPcm.data.size / 2L) * 1_000_000L / 48_000
             val (fmt, enc) = AudioMixer.mixAndEncode(gamePcm, micPcm, settings.micGain, lengthUs)
-            val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
+            val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame, saveTitle)
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -1109,7 +1136,7 @@ class ReplayService : Service() {
             return copyToStore(videoFile)
         }
         ex.selectTrack(vTrackIn)
-        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
+        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame, saveTitle)
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -1178,7 +1205,7 @@ class ReplayService : Service() {
             (mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) / 1000
         }.getOrDefault(0L).toInt()
         runCatching { mmr.release() }
-        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
+        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame, saveTitle)
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -1204,7 +1231,8 @@ class ReplayService : Service() {
         feedback.onScreenshot()
         buzz()
         saveExecutor.execute {
-            val name = ClipStore.newFileName(this, "DualShot", "png", lastGame)
+            val game = lastGame
+            val name = ClipStore.newFileName(this, "DualShot", "png", game)
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -1219,9 +1247,13 @@ class ReplayService : Service() {
                 EventLog.add("screenshot failed: ${t.message}"); false
             }
             if (ok) {
+                // The screenshot is taken; now there's time to look up the ROM and fix the name.
+                val title = romTitleFor(game)
                 values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                if (title != null) values.put(MediaStore.Images.Media.DISPLAY_NAME, ClipStore.newFileName(this, "DualShot", "png", game, title))
                 contentResolver.update(uri, values, null, null)
-                lastGame?.let { clipsPrefs.setGame(ContentUris.parseId(uri), it) }
+                game?.let { clipsPrefs.setGame(ContentUris.parseId(uri), it) }
+                title?.let { clipsPrefs.setTitle(ContentUris.parseId(uri), it) }
                 EventLog.add("screenshot saved")
                 feedback.onScreenshotSaved()
             } else {
@@ -1236,7 +1268,7 @@ class ReplayService : Service() {
         vRing: SampleRing, video: List<SampleRing.Sample>, vFmt: MediaFormat,
         aRing: SampleRing?, aud: List<SampleRing.Sample>, aFmt: MediaFormat?, base: Long,
     ): Long {
-        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
+        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame, saveTitle)
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")

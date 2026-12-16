@@ -224,21 +224,21 @@ class ClipsActivity : Activity() {
 
     private fun gameButtonText(): String {
         val g = prefs.gameFilter
-        return "Game: " + when {
-            g == null -> "All"
-            g == UNKNOWN_GAME -> "Unknown"
-            else -> ClipStore.gameLabel(this, g)
+        return "Game: " + when (g) {
+            null -> "All"
+            UNKNOWN_GAME -> "Unknown"
+            else -> g
         }
     }
 
     /** Lists every game that has clips (with counts) so you can show just one. */
     private fun pickGame() {
         val all = runCatching { ClipStore.listAll(this, prefs) }.getOrDefault(emptyList())
-        val counts = all.groupingBy { it.game }.eachCount()
-        val games = counts.keys.filterNotNull().sortedBy { ClipStore.gameLabel(this, it).lowercase() }
+        val counts = all.groupingBy { ClipStore.gameName(this, it) }.eachCount()
+        val games = counts.keys.filterNotNull().sortedBy { it.lowercase() }
         val options = ArrayList<Pair<String, String?>>()
         options += "All games (${all.size})" to null
-        games.forEach { options += "${ClipStore.gameLabel(this, it)} (${counts[it]})" to it }
+        games.forEach { options += "$it (${counts[it]})" to it }
         counts[null]?.let { options += "Unknown game ($it)" to UNKNOWN_GAME }
         ui.choose("Show game", options, prefs.gameFilter) {
             prefs.gameFilter = it
