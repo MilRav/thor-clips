@@ -13,8 +13,8 @@ android {
         applicationId = "com.aziz.thorclips"
         minSdk = 30
         targetSdk = 34
-        versionCode = runNumber
-        versionName = "0.1.$runNumber"
+        versionCode = 10000 + runNumber
+        versionName = "0.2.$runNumber"
     }
 
     signingConfigs {
