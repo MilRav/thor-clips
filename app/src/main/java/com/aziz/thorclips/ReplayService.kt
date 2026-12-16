@@ -1412,6 +1412,12 @@ class ReplayService : Service() {
             .setContentTitle("Dual Clips")
             .setContentText(status)
             .setOngoing(true)
+            .apply {
+                // Android lets a foreground-service notification have its own background colour:
+                // dark when the app's theme is dark, so it matches the rest of the app.
+                val p = settings.palette(this@ReplayService)
+                if (p.dark) { setColorized(true); setColor(p.surface) }
+            }
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Save clip", save).build())
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())

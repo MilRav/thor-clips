@@ -64,7 +64,7 @@ class ClipsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        val key = "${prefs.theme}${prefs.accent}${prefs.previews}${resources.configuration.uiMode}"
+        val key = "${prefs.theme}${prefs.accent}${prefs.previews}${prefs.tileSize}${prefs.tileShape}${resources.configuration.uiMode}"
         if (key != lookKey) {
             lookKey = key
             ui = Ui(this, prefs.palette(this))
@@ -93,7 +93,7 @@ class ClipsActivity : Activity() {
 
         grid = GridView(this).apply {
             numColumns = if (prefs.previews) GridView.AUTO_FIT else 1
-            columnWidth = ui.dp(260)
+            columnWidth = ui.dp(prefs.tileSize.columnDp)
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
             horizontalSpacing = ui.dp(12)
             verticalSpacing = ui.dp(12)
@@ -450,9 +450,16 @@ class ClipsActivity : Activity() {
         }
     }
 
+    /** Tile height ÷ width for this clip, from the chosen shape (or the clip's own shape). */
+    private fun shapeOf(c: Clip): Float {
+        val r = prefs.tileShape.ratio
+        if (r > 0f) return r
+        return if (c.width > 0 && c.height > 0) (c.height.toFloat() / c.width).coerceIn(0.4f, 2f) else 9f / 16f
+    }
+
     private inner class Holder {
         lateinit var root: LinearLayout
-        lateinit var thumb: ImageView
+        lateinit var thumb: RatioImageView
         lateinit var title: TextView
         lateinit var meta: TextView
         var boundId = -1L
@@ -463,13 +470,13 @@ class ClipsActivity : Activity() {
                 setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
                 background = ui.focusBg(ui.p.surface, ui.dpf(16f))
             }
-            thumb = ImageView(this@ClipsActivity).apply {
+            thumb = RatioImageView(this@ClipsActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = ui.solid(ui.p.surface2, ui.dpf(10f))
                 clipToOutline = true
                 visibility = if (prefs.previews) View.VISIBLE else View.GONE
             }
-            root.addView(thumb, LinearLayout.LayoutParams(-1, ui.dp(150)).apply { bottomMargin = ui.dp(10) })
+            root.addView(thumb, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.dp(10) })
             title = ui.text("", 16f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
             meta = ui.text("", 13f, dim = true).apply { gravity = Gravity.START }
             root.addView(title)
@@ -485,12 +492,13 @@ class ClipsActivity : Activity() {
             root.alpha = if (selecting && c.id !in selected) 0.75f else 1f
             meta.text = ClipStore.meta(this@ClipsActivity, c)
             if (!prefs.previews) return
+            thumb.ratio = shapeOf(c)
             val cached = thumbs.get(c.id)
             if (cached != null) { thumb.setImageBitmap(cached); return }
             thumb.setImageDrawable(null)
             val id = c.id
             thumbLoader.execute {
-                val bmp = runCatching { contentResolver.loadThumbnail(c.uri, Size(480, 480), null) }.getOrNull()
+                val bmp = runCatching { contentResolver.loadThumbnail(c.uri, Size(640, 640), null) }.getOrNull()
                     ?: return@execute
                 thumbs.put(id, bmp)
                 main.post { if (boundId == id) thumb.setImageBitmap(bmp) }

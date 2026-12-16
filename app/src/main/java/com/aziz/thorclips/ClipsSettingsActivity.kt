@@ -71,6 +71,15 @@ class ClipsSettingsActivity : Activity() {
         })
         col.addView(ui.text("Shows a picture from each clip. Off keeps the list instant.", 13f, dim = true)
             .apply { setPadding(ui.dp(4), ui.dp(6), 0, 0) })
+        col.addView(ui.settingRow("Preview size", { prefs.tileSize.label }) { r ->
+            ui.choose("Preview size", TileSize.values().map { it.label to it }, prefs.tileSize) { prefs.tileSize = it; r() }
+        })
+        col.addView(ui.settingRow("Preview shape", { prefs.tileShape.label }) { r ->
+            ui.choose("Preview shape", TileShape.values().map { it.label to it }, prefs.tileShape) { prefs.tileShape = it; r() }
+        })
+        col.addView(ui.text("For DS / 3DS clips with both screens stacked, pick \"Match each clip\": every preview gets " +
+            "that clip's exact shape, so nothing is cut off. Size and shape need Clip previews on.", 13f, dim = true)
+            .apply { setPadding(ui.dp(4), ui.dp(6), 0, 0) })
         col.addView(ui.settingRow("Sort", { prefs.sort.label }) { r ->
             ui.choose("Sort clips", SortOrder.values().map { it.label to it }, prefs.sort) { prefs.sort = it; r() }
         })

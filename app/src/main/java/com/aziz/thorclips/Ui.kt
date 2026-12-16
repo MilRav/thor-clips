@@ -39,6 +39,17 @@ enum class Accent(val label: String, val c1: Int, val c2: Int) {
     PINK("Pink", 0xFFDB2777.toInt(), 0xFFF9A8D4.toInt()),
 }
 
+/** An ImageView whose height is always [ratio] × its width (so tiles keep their shape at any size). */
+class RatioImageView(ctx: Context) : android.widget.ImageView(ctx) {
+    var ratio = 9f / 16f
+        set(v) { if (field != v) { field = v; requestLayout() } }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = View.MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, (w * ratio).toInt())
+    }
+}
+
 class Palette(
     val dark: Boolean,
     val bg: Int,

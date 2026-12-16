@@ -19,6 +19,21 @@ enum class Combo(val label: String, val a: Int, val b: Int) {
 
 enum class LibraryFilter(val label: String) { ALL("All"), CLIPS("Clips"), SHOTS("Screenshots") }
 
+/** How big the preview tiles in My Clips are (the width of one column). */
+enum class TileSize(val label: String, val columnDp: Int) {
+    SMALL("Small", 170), MEDIUM("Medium", 260), LARGE("Large", 380), HUGE("Extra large", 520)
+}
+
+/** Shape of the preview pictures in My Clips: height ÷ width (0 = use each clip's own shape). */
+enum class TileShape(val label: String, val ratio: Float) {
+    WIDE("Wide (16:9)", 9f / 16f),
+    CLASSIC("Classic (4:3)", 3f / 4f),
+    SQUARE("Square", 1f),
+    TALL("Tall (3:4)", 4f / 3f),
+    TALLER("Extra tall (2:3)", 3f / 2f),
+    AUTO("Match each clip", 0f),
+}
+
 enum class SortOrder(val label: String) {
     NEWEST("Newest first"), OLDEST("Oldest first"), LONGEST("Longest first"), GAME("By game (A–Z)")
 }
@@ -191,6 +206,14 @@ class ClipsPrefs(context: Context) {
     var previews: Boolean
         get() = prefs.getBoolean("previews", false)
         set(v) = prefs.edit().putBoolean("previews", v).apply()
+
+    var tileSize: TileSize
+        get() = runCatching { TileSize.valueOf(prefs.getString("tile_size", "MEDIUM")!!) }.getOrDefault(TileSize.MEDIUM)
+        set(v) = prefs.edit().putString("tile_size", v.name).apply()
+
+    var tileShape: TileShape
+        get() = runCatching { TileShape.valueOf(prefs.getString("tile_shape", "WIDE")!!) }.getOrDefault(TileShape.WIDE)
+        set(v) = prefs.edit().putString("tile_shape", v.name).apply()
 
     var filter: LibraryFilter
         get() = runCatching { LibraryFilter.valueOf(prefs.getString("filter", "ALL")!!) }.getOrDefault(LibraryFilter.ALL)

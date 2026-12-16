@@ -30,6 +30,9 @@ data class Clip(
     val game: String? = null,
     /** For emulators: the game's name taken from the ROM file ("Mario Kart DS"), if found. */
     val title: String? = null,
+    /** Picture size in pixels (0 if Android doesn't know), used for "Match each clip" previews. */
+    val width: Int = 0,
+    val height: Int = 0,
 ) {
     val mime get() = if (isImage) "image/png" else "video/mp4"
 }
@@ -126,6 +129,8 @@ object ClipStore {
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
         )
         if (!images) projection += MediaStore.Video.Media.DURATION
         val folders = Settings(ctx).knownFolders.map { "%$root/$it/%" } + "%$EXPORT_FOLDER/%"
@@ -141,6 +146,8 @@ object ClipStore {
             val iName = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
             val iDate = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
             val iSize = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+            val iW = c.getColumnIndex(MediaStore.MediaColumns.WIDTH)
+            val iH = c.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
             val iDur = if (images) -1 else c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (c.moveToNext()) {
                 val id = c.getLong(iId)
@@ -152,6 +159,8 @@ object ClipStore {
                     c.getLong(iDate),
                     c.getLong(iSize),
                     images,
+                    width = if (iW >= 0) c.getInt(iW) else 0,
+                    height = if (iH >= 0) c.getInt(iH) else 0,
                 )
             }
         }
