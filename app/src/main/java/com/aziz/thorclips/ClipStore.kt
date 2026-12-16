@@ -26,6 +26,8 @@ data class Clip(
     val dateSec: Long,
     val sizeBytes: Long,
     val isImage: Boolean = false,
+    /** Package name of the game/app this was recorded in, if known. */
+    val game: String? = null,
 ) {
     val mime get() = if (isImage) "image/png" else "video/mp4"
 }
@@ -33,20 +35,60 @@ data class Clip(
 /** Reading, renaming, deleting and trimming clips in Movies/DualClips (and the old ThorClips folder). */
 object ClipStore {
 
-    fun list(ctx: Context, prefs: ClipsPrefs): List<Clip> {
+    fun list(ctx: Context, prefs: ClipsPrefs): List<Clip> = applyGameFilter(listAll(ctx, prefs), prefs)
+
+    /** Everything matching the Clips/Screenshots filter, sorted, with games attached (no game filter). */
+    fun listAll(ctx: Context, prefs: ClipsPrefs): List<Clip> {
         val out = ArrayList<Clip>()
         val f = prefs.filter
         if (f != LibraryFilter.SHOTS) out += query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies", false)
         if (f != LibraryFilter.CLIPS) out += query(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Pictures", true)
+        val withGames = out.map { it.copy(game = prefs.gameFor(it.id)) }
         val favs = prefs.favourites
         val sorted = when (prefs.sort) {
-            SortOrder.NEWEST -> out.sortedByDescending { it.dateSec }
-            SortOrder.OLDEST -> out.sortedBy { it.dateSec }
-            SortOrder.LONGEST -> out.sortedByDescending { it.durationMs }
+            SortOrder.NEWEST -> withGames.sortedByDescending { it.dateSec }
+            SortOrder.OLDEST -> withGames.sortedBy { it.dateSec }
+            SortOrder.LONGEST -> withGames.sortedByDescending { it.durationMs }
+            // A–Z by game name, unknown games last, newest first inside each game.
+            SortOrder.GAME -> withGames.sortedWith(
+                compareBy<Clip>({ it.game == null }, { it.game?.let { g -> gameLabel(ctx, g).lowercase() } ?: "" })
+                    .thenByDescending { it.dateSec }
+            )
         }
         // Favourites always float to the top.
         return sorted.sortedByDescending { it.id.toString() in favs }
     }
+
+    fun applyGameFilter(list: List<Clip>, prefs: ClipsPrefs): List<Clip> = when (val g = prefs.gameFilter) {
+        null -> list
+        UNKNOWN_GAME -> list.filter { it.game == null }
+        else -> list.filter { it.game == g }
+    }
+
+    // ---------------------------------------------------------------- game names
+
+    private val labelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The app's name as shown in the launcher ("Mario Kart 8"), or the package name if it was uninstalled. */
+    fun gameLabel(ctx: Context, pkg: String): String = labelCache.getOrPut(pkg) {
+        runCatching {
+            val pm = ctx.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: pkg
+    }
+
+    /**
+     * File name for a new clip/screenshot: "Game Name_DualClip_20261216_173600.mp4",
+     * or "DualClip_20261216_173600.mp4" when the game is unknown or the option is off.
+     */
+    fun newFileName(ctx: Context, prefix: String, ext: String, gamePkg: String?): String {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+        val game = if (gamePkg != null && Settings(ctx).gameInName) safeName(gameLabel(ctx, gamePkg)).take(40).trim() else ""
+        return if (game.isEmpty()) "${prefix}_$stamp.$ext" else "${game}_${prefix}_$stamp.$ext"
+    }
+
+    /** Removes characters that aren't allowed in file names. */
+    private fun safeName(s: String) = s.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "").replace(Regex("""\s+"""), " ").trim()
 
     private fun query(ctx: Context, table: Uri, root: String, images: Boolean): List<Clip> {
         val out = ArrayList<Clip>()
@@ -115,7 +157,8 @@ object ClipStore {
     fun meta(ctx: Context, c: Clip): String {
         val ago = DateUtils.getRelativeTimeSpanString(c.dateSec * 1000)
         val kind = if (c.isImage) "Screenshot" else "${c.durationMs / 1000}s"
-        return "$kind · $ago · ${Formatter.formatShortFileSize(ctx, c.sizeBytes)}"
+        val game = c.game?.let { gameLabel(ctx, it) + " · " } ?: ""
+        return "$game$kind · $ago · ${Formatter.formatShortFileSize(ctx, c.sizeBytes)}"
     }
 
     fun rename(ctx: Context, c: Clip, newName: String): Boolean {
@@ -215,6 +258,7 @@ object ClipStore {
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 r.update(dest, values, null, null)
+                c.game?.let { ClipsPrefs(ctx).setGame(ContentUris.parseId(dest), it) }
                 if (move) runCatching { r.delete(c.uri, null, null) }
                 ok++
             } catch (t: Throwable) {
@@ -315,12 +359,7 @@ object ClipStore {
             runCatching { mmr.release() }
         }
         }
-        val game = prefs.gameFor(c.id)?.let { pkg ->
-            runCatching {
-                val pm = ctx.packageManager
-                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-            }.getOrDefault(pkg)
-        } ?: "Unknown"
+        val game = prefs.gameFor(c.id)?.let { gameLabel(ctx, it) } ?: "Unknown"
         val date = DateUtils.formatDateTime(
             ctx, c.dateSec * 1000,
             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_YEAR
@@ -402,6 +441,8 @@ object ClipStore {
             values.clear()
             values.put(MediaStore.Video.Media.IS_PENDING, 0)
             resolver.update(out, values, null, null)
+            val prefs = ClipsPrefs(ctx)
+            prefs.gameFor(c.id)?.let { prefs.setGame(ContentUris.parseId(out), it) }
             return out
         } catch (t: Throwable) {
             runCatching { resolver.delete(out, null, null) }

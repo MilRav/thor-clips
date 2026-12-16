@@ -19,7 +19,9 @@ enum class Combo(val label: String, val a: Int, val b: Int) {
 
 enum class LibraryFilter(val label: String) { ALL("All"), CLIPS("Clips"), SHOTS("Screenshots") }
 
-enum class SortOrder(val label: String) { NEWEST("Newest first"), OLDEST("Oldest first"), LONGEST("Longest first") }
+enum class SortOrder(val label: String) {
+    NEWEST("Newest first"), OLDEST("Oldest first"), LONGEST("Longest first"), GAME("By game (A–Z)")
+}
 
 /** Dual Clips (recorder) settings. */
 class Settings(context: Context) {
@@ -54,6 +56,11 @@ class Settings(context: Context) {
     var shotCombo: Combo
         get() = runCatching { Combo.valueOf(prefs.getString("combo_shot", "SELECT_R3")!!) }.getOrDefault(Combo.SELECT_R3)
         set(v) = prefs.edit().putString("combo_shot", v.name).apply()
+
+    /** Put the game's name at the start of new file names, e.g. "Mario Kart 8_DualClip_20261216_173600.mp4". */
+    var gameInName: Boolean
+        get() = prefs.getBoolean("game_in_name", true)
+        set(v) = prefs.edit().putBoolean("game_in_name", v).apply()
 
     /** Where new clips/screenshots go: false = Thor storage, true = SD card. */
     var saveToSd: Boolean
@@ -164,6 +171,8 @@ class Settings(context: Context) {
     fun palette(ctx: Context) = Ui.palette(ctx, theme, Accent.PURPLE)
 }
 
+const val UNKNOWN_GAME = "?"
+
 /** My Clips (library) settings, kept separate so it can have its own look. */
 class ClipsPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("clips", Context.MODE_PRIVATE)
@@ -204,6 +213,11 @@ class ClipsPrefs(context: Context) {
 
     fun hasMic(id: Long): Boolean = prefs.getBoolean("mic_$id", false)
     fun setHasMic(id: Long, v: Boolean) = prefs.edit().putBoolean("mic_$id", v).apply()
+
+    /** Only show clips from this game (package name). null = all games, [UNKNOWN_GAME] = clips with no game. */
+    var gameFilter: String?
+        get() = prefs.getString("game_filter", null)
+        set(v) = prefs.edit().putString("game_filter", v).apply()
 
     fun gameFor(id: Long): String? = prefs.getString("game_$id", null)
     fun setGame(id: Long, pkg: String) = prefs.edit().putString("game_$id", pkg).apply()
