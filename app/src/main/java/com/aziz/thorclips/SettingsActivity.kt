@@ -78,6 +78,12 @@ class SettingsActivity : Activity() {
         })
         col.addView(ui.text("With My mic on, each clip keeps a copy of the audio without your voice — " +
             "hold Y on it in My Clips → Remove my voice.", 13f, dim = true).apply { setPadding(ui.dp(4), ui.dp(8), 0, 0) })
+        col.addView(ui.settingRow("Game name in file names", { if (s.gameInName) "On" else "Off" }) { r ->
+            s.gameInName = !s.gameInName; r()
+        })
+        col.addView(ui.text("Starts new clip and screenshot names with the game you were playing, " +
+            "e.g. \"Mario Kart 8_DualClip_20261216_173600.mp4\". In My Clips you can also filter and sort by game.",
+            13f, dim = true).apply { setPadding(ui.dp(4), ui.dp(8), 0, 0) })
         col.addView(ui.text(
             "Auto watches which screen your game is on and records just that screen, or both. " +
                 "Without Shizuku only the top screen can be recorded. RAM use now: ~${s.estimateMb()} MB. " +

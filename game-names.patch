@@ -1,0 +1,361 @@
+diff --git a/app/src/main/java/com/aziz/thorclips/ClipStore.kt b/app/src/main/java/com/aziz/thorclips/ClipStore.kt
+index 02d9de6..181bb1c 100644
+--- a/app/src/main/java/com/aziz/thorclips/ClipStore.kt
++++ b/app/src/main/java/com/aziz/thorclips/ClipStore.kt
+@@ -26,6 +26,8 @@ data class Clip(
+     val dateSec: Long,
+     val sizeBytes: Long,
+     val isImage: Boolean = false,
++    /** Package name of the game/app this was recorded in, if known. */
++    val game: String? = null,
+ ) {
+     val mime get() = if (isImage) "image/png" else "video/mp4"
+ }
+@@ -33,21 +35,61 @@ data class Clip(
+ /** Reading, renaming, deleting and trimming clips in Movies/DualClips (and the old ThorClips folder). */
+ object ClipStore {
+ 
+-    fun list(ctx: Context, prefs: ClipsPrefs): List<Clip> {
++    fun list(ctx: Context, prefs: ClipsPrefs): List<Clip> = applyGameFilter(listAll(ctx, prefs), prefs)
++
++    /** Everything matching the Clips/Screenshots filter, sorted, with games attached (no game filter). */
++    fun listAll(ctx: Context, prefs: ClipsPrefs): List<Clip> {
+         val out = ArrayList<Clip>()
+         val f = prefs.filter
+         if (f != LibraryFilter.SHOTS) out += query(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Movies", false)
+         if (f != LibraryFilter.CLIPS) out += query(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Pictures", true)
++        val withGames = out.map { it.copy(game = prefs.gameFor(it.id)) }
+         val favs = prefs.favourites
+         val sorted = when (prefs.sort) {
+-            SortOrder.NEWEST -> out.sortedByDescending { it.dateSec }
+-            SortOrder.OLDEST -> out.sortedBy { it.dateSec }
+-            SortOrder.LONGEST -> out.sortedByDescending { it.durationMs }
++            SortOrder.NEWEST -> withGames.sortedByDescending { it.dateSec }
++            SortOrder.OLDEST -> withGames.sortedBy { it.dateSec }
++            SortOrder.LONGEST -> withGames.sortedByDescending { it.durationMs }
++            // A–Z by game name, unknown games last, newest first inside each game.
++            SortOrder.GAME -> withGames.sortedWith(
++                compareBy<Clip>({ it.game == null }, { it.game?.let { g -> gameLabel(ctx, g).lowercase() } ?: "" })
++                    .thenByDescending { it.dateSec }
++            )
+         }
+         // Favourites always float to the top.
+         return sorted.sortedByDescending { it.id.toString() in favs }
+     }
+ 
++    fun applyGameFilter(list: List<Clip>, prefs: ClipsPrefs): List<Clip> = when (val g = prefs.gameFilter) {
++        null -> list
++        UNKNOWN_GAME -> list.filter { it.game == null }
++        else -> list.filter { it.game == g }
++    }
++
++    // ---------------------------------------------------------------- game names
++
++    private val labelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
++
++    /** The app's name as shown in the launcher ("Mario Kart 8"), or the package name if it was uninstalled. */
++    fun gameLabel(ctx: Context, pkg: String): String = labelCache.getOrPut(pkg) {
++        runCatching {
++            val pm = ctx.packageManager
++            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().trim()
++        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: pkg
++    }
++
++    /**
++     * File name for a new clip/screenshot: "Game Name_DualClip_20261216_173600.mp4",
++     * or "DualClip_20261216_173600.mp4" when the game is unknown or the option is off.
++     */
++    fun newFileName(ctx: Context, prefix: String, ext: String, gamePkg: String?): String {
++        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
++        val game = if (gamePkg != null && Settings(ctx).gameInName) safeName(gameLabel(ctx, gamePkg)).take(40).trim() else ""
++        return if (game.isEmpty()) "${prefix}_$stamp.$ext" else "${game}_${prefix}_$stamp.$ext"
++    }
++
++    /** Removes characters that aren't allowed in file names. */
++    private fun safeName(s: String) = s.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "").replace(Regex("""\s+"""), " ").trim()
++
+     private fun query(ctx: Context, table: Uri, root: String, images: Boolean): List<Clip> {
+         val out = ArrayList<Clip>()
+         val projection = arrayListOf(
+@@ -115,7 +157,8 @@ object ClipStore {
+     fun meta(ctx: Context, c: Clip): String {
+         val ago = DateUtils.getRelativeTimeSpanString(c.dateSec * 1000)
+         val kind = if (c.isImage) "Screenshot" else "${c.durationMs / 1000}s"
+-        return "$kind · $ago · ${Formatter.formatShortFileSize(ctx, c.sizeBytes)}"
++        val game = c.game?.let { gameLabel(ctx, it) + " · " } ?: ""
++        return "$game$kind · $ago · ${Formatter.formatShortFileSize(ctx, c.sizeBytes)}"
+     }
+ 
+     fun rename(ctx: Context, c: Clip, newName: String): Boolean {
+@@ -215,6 +258,7 @@ object ClipStore {
+                 values.clear()
+                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                 r.update(dest, values, null, null)
++                c.game?.let { ClipsPrefs(ctx).setGame(ContentUris.parseId(dest), it) }
+                 if (move) runCatching { r.delete(c.uri, null, null) }
+                 ok++
+             } catch (t: Throwable) {
+@@ -315,12 +359,7 @@ object ClipStore {
+             runCatching { mmr.release() }
+         }
+         }
+-        val game = prefs.gameFor(c.id)?.let { pkg ->
+-            runCatching {
+-                val pm = ctx.packageManager
+-                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+-            }.getOrDefault(pkg)
+-        } ?: "Unknown"
++        val game = prefs.gameFor(c.id)?.let { gameLabel(ctx, it) } ?: "Unknown"
+         val date = DateUtils.formatDateTime(
+             ctx, c.dateSec * 1000,
+             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_YEAR
+@@ -402,6 +441,8 @@ object ClipStore {
+             values.clear()
+             values.put(MediaStore.Video.Media.IS_PENDING, 0)
+             resolver.update(out, values, null, null)
++            val prefs = ClipsPrefs(ctx)
++            prefs.gameFor(c.id)?.let { prefs.setGame(ContentUris.parseId(out), it) }
+             return out
+         } catch (t: Throwable) {
+             runCatching { resolver.delete(out, null, null) }
+diff --git a/app/src/main/java/com/aziz/thorclips/ClipsActivity.kt b/app/src/main/java/com/aziz/thorclips/ClipsActivity.kt
+index 9532d3f..96f3a9b 100644
+--- a/app/src/main/java/com/aziz/thorclips/ClipsActivity.kt
++++ b/app/src/main/java/com/aziz/thorclips/ClipsActivity.kt
+@@ -40,6 +40,8 @@ class ClipsActivity : Activity() {
+     private lateinit var grid: GridView
+     private lateinit var empty: TextView
+     private lateinit var filterButton: TextView
++    private lateinit var gameButton: TextView
++    private lateinit var sortButton: TextView
+     private lateinit var barHolder: LinearLayout
+ 
+     /** Selection mode: ids of the picked clips/screenshots. */
+@@ -119,7 +121,15 @@ class ClipsActivity : Activity() {
+             Toast.makeText(this, "Couldn't list clips: ${t.message}", Toast.LENGTH_LONG).show()
+             emptyList()
+         }
++        empty.text = if (prefs.gameFilter != null) "No clips from this game here. Tap \"Game\" to pick another one."
++            else "Nothing here yet.\nStart the clip buffer in Dual Clips, then use your clip or screenshot combo while playing."
+         empty.visibility = if (clips.isEmpty()) View.VISIBLE else View.GONE
++        if (::sortButton.isInitialized) {
++            // Settings may have changed while we were away.
++            filterButton.text = "Show: ${prefs.filter.label}"
++            sortButton.text = "Sort: ${prefs.sort.label}"
++            gameButton.text = gameButtonText()
++        }
+         adapter.notifyDataSetChanged()
+         if (clips.isNotEmpty() && !grid.hasFocus()) grid.requestFocus()
+     }
+@@ -165,7 +175,7 @@ class ClipsActivity : Activity() {
+         val row = ui.row()
+         if (!selecting) {
+             row.addView(ui.text("A open · hold Y options · B back", 13f, dim = true)
+-                .apply { setPadding(ui.dp(4), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
++                .apply { setPadding(ui.dp(4), 0, 0, 0); maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
+             row.addView(smallButton("Select") { enterSelect() }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ui.dp(8) })
+             filterButton = smallButton("Show: ${prefs.filter.label}") {
+                 ui.choose("Show", LibraryFilter.values().map { it.label to it }, prefs.filter) {
+@@ -174,7 +184,21 @@ class ClipsActivity : Activity() {
+                     load()
+                 }
+             }
+-            row.addView(filterButton)
++            row.addView(filterButton, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ui.dp(8) })
++            gameButton = smallButton(gameButtonText()) { pickGame() }.apply {
++                maxLines = 1
++                ellipsize = android.text.TextUtils.TruncateAt.END
++                maxWidth = ui.dp(240)
++            }
++            row.addView(gameButton, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ui.dp(8) })
++            sortButton = smallButton("Sort: ${prefs.sort.label}") {
++                ui.choose("Sort", SortOrder.values().map { it.label to it }, prefs.sort) {
++                    prefs.sort = it
++                    sortButton.text = "Sort: ${it.label}"
++                    load()
++                }
++            }
++            row.addView(sortButton)
+             barHolder.addView(row)
+             return
+         }
+@@ -198,6 +222,31 @@ class ClipsActivity : Activity() {
+         updateSelection()
+     }
+ 
++    private fun gameButtonText(): String {
++        val g = prefs.gameFilter
++        return "Game: " + when {
++            g == null -> "All"
++            g == UNKNOWN_GAME -> "Unknown"
++            else -> ClipStore.gameLabel(this, g)
++        }
++    }
++
++    /** Lists every game that has clips (with counts) so you can show just one. */
++    private fun pickGame() {
++        val all = runCatching { ClipStore.listAll(this, prefs) }.getOrDefault(emptyList())
++        val counts = all.groupingBy { it.game }.eachCount()
++        val games = counts.keys.filterNotNull().sortedBy { ClipStore.gameLabel(this, it).lowercase() }
++        val options = ArrayList<Pair<String, String?>>()
++        options += "All games (${all.size})" to null
++        games.forEach { options += "${ClipStore.gameLabel(this, it)} (${counts[it]})" to it }
++        counts[null]?.let { options += "Unknown game ($it)" to UNKNOWN_GAME }
++        ui.choose("Show game", options, prefs.gameFilter) {
++            prefs.gameFilter = it
++            gameButton.text = gameButtonText()
++            load()
++        }
++    }
++
+     private fun enterSelect() {
+         selecting = true
+         selected.clear()
+diff --git a/app/src/main/java/com/aziz/thorclips/ReplayService.kt b/app/src/main/java/com/aziz/thorclips/ReplayService.kt
+index 6fd5aa3..d759d55 100644
+--- a/app/src/main/java/com/aziz/thorclips/ReplayService.kt
++++ b/app/src/main/java/com/aziz/thorclips/ReplayService.kt
+@@ -140,6 +140,8 @@ class ReplayService : Service() {
+     private var pendingLive: Live? = null
+     private var launchers: Set<String> = emptySet()
+     @Volatile private var lastGame: String? = null
++    /** Game at the moment the clip button was pressed; used for the clip's file name. */
++    @Volatile private var saveGame: String? = null
+     private var screenOn = true
+ 
+     private var audio: AudioCapture? = null
+@@ -896,7 +898,7 @@ class ReplayService : Service() {
+             }
+             saveExecutor.execute {
+                 try {
+-                    val name = "DualShot_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
++                    val name = ClipStore.newFileName(this, "DualShot", "png", lastGame)
+                     val values = ContentValues().apply {
+                         put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+@@ -953,6 +955,7 @@ class ReplayService : Service() {
+         val aRing = aCap?.ring
+         val aud = if (aFmt != null && aRing != null) aRing.pinFrom(base, requireKey = false) else emptyList()
+         val game = lastGame
++        saveGame = game
+ 
+         saveExecutor.execute {
+             var ok = false
+@@ -989,6 +992,7 @@ class ReplayService : Service() {
+         val aFmt = aCap?.format
+         val aRing = aCap?.ring
+         val game = lastGame
++        saveGame = game
+         saveExecutor.execute {
+             val tmp = java.io.File(cacheDir, "clip_video.mp4")
+             var id = -1L
+@@ -1057,7 +1061,7 @@ class ReplayService : Service() {
+             val gamePcm = if (aT >= 0) AudioMixer.decodeTrack(tmp, aT) else null
+             val lengthUs = if (durUs > 0) durUs else (micPcm.data.size / 2L) * 1_000_000L / 48_000
+             val (fmt, enc) = AudioMixer.mixAndEncode(gamePcm, micPcm, settings.micGain, lengthUs)
+-            val name = "DualClip_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
++            val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
+             val values = ContentValues().apply {
+                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+@@ -1105,7 +1109,7 @@ class ReplayService : Service() {
+             return copyToStore(videoFile)
+         }
+         ex.selectTrack(vTrackIn)
+-        val name = "DualClip_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
++        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
+         val values = ContentValues().apply {
+             put(MediaStore.Video.Media.DISPLAY_NAME, name)
+             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+@@ -1174,7 +1178,7 @@ class ReplayService : Service() {
+             (mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) / 1000
+         }.getOrDefault(0L).toInt()
+         runCatching { mmr.release() }
+-        val name = "DualClip_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
++        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
+         val values = ContentValues().apply {
+             put(MediaStore.Video.Media.DISPLAY_NAME, name)
+             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+@@ -1200,7 +1204,7 @@ class ReplayService : Service() {
+         feedback.onScreenshot()
+         buzz()
+         saveExecutor.execute {
+-            val name = "DualShot_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
++            val name = ClipStore.newFileName(this, "DualShot", "png", lastGame)
+             val values = ContentValues().apply {
+                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+@@ -1232,7 +1236,7 @@ class ReplayService : Service() {
+         vRing: SampleRing, video: List<SampleRing.Sample>, vFmt: MediaFormat,
+         aRing: SampleRing?, aud: List<SampleRing.Sample>, aFmt: MediaFormat?, base: Long,
+     ): Long {
+-        val name = "DualClip_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
++        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
+         val values = ContentValues().apply {
+             put(MediaStore.Video.Media.DISPLAY_NAME, name)
+             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+diff --git a/app/src/main/java/com/aziz/thorclips/Settings.kt b/app/src/main/java/com/aziz/thorclips/Settings.kt
+index 9913431..232d44b 100644
+--- a/app/src/main/java/com/aziz/thorclips/Settings.kt
++++ b/app/src/main/java/com/aziz/thorclips/Settings.kt
+@@ -19,7 +19,9 @@ enum class Combo(val label: String, val a: Int, val b: Int) {
+ 
+ enum class LibraryFilter(val label: String) { ALL("All"), CLIPS("Clips"), SHOTS("Screenshots") }
+ 
+-enum class SortOrder(val label: String) { NEWEST("Newest first"), OLDEST("Oldest first"), LONGEST("Longest first") }
++enum class SortOrder(val label: String) {
++    NEWEST("Newest first"), OLDEST("Oldest first"), LONGEST("Longest first"), GAME("By game (A–Z)")
++}
+ 
+ /** Dual Clips (recorder) settings. */
+ class Settings(context: Context) {
+@@ -55,6 +57,11 @@ class Settings(context: Context) {
+         get() = runCatching { Combo.valueOf(prefs.getString("combo_shot", "SELECT_R3")!!) }.getOrDefault(Combo.SELECT_R3)
+         set(v) = prefs.edit().putString("combo_shot", v.name).apply()
+ 
++    /** Put the game's name at the start of new file names, e.g. "Mario Kart 8_DualClip_20261216_173600.mp4". */
++    var gameInName: Boolean
++        get() = prefs.getBoolean("game_in_name", true)
++        set(v) = prefs.edit().putBoolean("game_in_name", v).apply()
++
+     /** Where new clips/screenshots go: false = Thor storage, true = SD card. */
+     var saveToSd: Boolean
+         get() = prefs.getBoolean("save_sd", false)
+@@ -164,6 +171,8 @@ class Settings(context: Context) {
+     fun palette(ctx: Context) = Ui.palette(ctx, theme, Accent.PURPLE)
+ }
+ 
++const val UNKNOWN_GAME = "?"
++
+ /** My Clips (library) settings, kept separate so it can have its own look. */
+ class ClipsPrefs(context: Context) {
+     private val prefs = context.getSharedPreferences("clips", Context.MODE_PRIVATE)
+@@ -205,6 +214,11 @@ class ClipsPrefs(context: Context) {
+     fun hasMic(id: Long): Boolean = prefs.getBoolean("mic_$id", false)
+     fun setHasMic(id: Long, v: Boolean) = prefs.edit().putBoolean("mic_$id", v).apply()
+ 
++    /** Only show clips from this game (package name). null = all games, [UNKNOWN_GAME] = clips with no game. */
++    var gameFilter: String?
++        get() = prefs.getString("game_filter", null)
++        set(v) = prefs.edit().putString("game_filter", v).apply()
++
+     fun gameFor(id: Long): String? = prefs.getString("game_$id", null)
+     fun setGame(id: Long, pkg: String) = prefs.edit().putString("game_$id", pkg).apply()
+ 
+diff --git a/app/src/main/java/com/aziz/thorclips/SettingsActivity.kt b/app/src/main/java/com/aziz/thorclips/SettingsActivity.kt
+index 3507de6..0e7fa2d 100644
+--- a/app/src/main/java/com/aziz/thorclips/SettingsActivity.kt
++++ b/app/src/main/java/com/aziz/thorclips/SettingsActivity.kt
+@@ -78,6 +78,12 @@ class SettingsActivity : Activity() {
+         })
+         col.addView(ui.text("With My mic on, each clip keeps a copy of the audio without your voice — " +
+             "hold Y on it in My Clips → Remove my voice.", 13f, dim = true).apply { setPadding(ui.dp(4), ui.dp(8), 0, 0) })
++        col.addView(ui.settingRow("Game name in file names", { if (s.gameInName) "On" else "Off" }) { r ->
++            s.gameInName = !s.gameInName; r()
++        })
++        col.addView(ui.text("Starts new clip and screenshot names with the game you were playing, " +
++            "e.g. \"Mario Kart 8_DualClip_20261216_173600.mp4\". In My Clips you can also filter and sort by game.",
++            13f, dim = true).apply { setPadding(ui.dp(4), ui.dp(8), 0, 0) })
+         col.addView(ui.text(
+             "Auto watches which screen your game is on and records just that screen, or both. " +
+                 "Without Shizuku only the top screen can be recorded. RAM use now: ~${s.estimateMb()} MB. " +

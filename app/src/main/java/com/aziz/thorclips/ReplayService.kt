@@ -140,6 +140,8 @@ class ReplayService : Service() {
     private var pendingLive: Live? = null
     private var launchers: Set<String> = emptySet()
     @Volatile private var lastGame: String? = null
+    /** Game at the moment the clip button was pressed; used for the clip's file name. */
+    @Volatile private var saveGame: String? = null
     private var screenOn = true
 
     private var audio: AudioCapture? = null
@@ -896,7 +898,7 @@ class ReplayService : Service() {
             }
             saveExecutor.execute {
                 try {
-                    val name = "DualShot_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
+                    val name = ClipStore.newFileName(this, "DualShot", "png", lastGame)
                     val values = ContentValues().apply {
                         put(MediaStore.Images.Media.DISPLAY_NAME, name)
                         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -953,6 +955,7 @@ class ReplayService : Service() {
         val aRing = aCap?.ring
         val aud = if (aFmt != null && aRing != null) aRing.pinFrom(base, requireKey = false) else emptyList()
         val game = lastGame
+        saveGame = game
 
         saveExecutor.execute {
             var ok = false
@@ -989,6 +992,7 @@ class ReplayService : Service() {
         val aFmt = aCap?.format
         val aRing = aCap?.ring
         val game = lastGame
+        saveGame = game
         saveExecutor.execute {
             val tmp = java.io.File(cacheDir, "clip_video.mp4")
             var id = -1L
@@ -1057,7 +1061,7 @@ class ReplayService : Service() {
             val gamePcm = if (aT >= 0) AudioMixer.decodeTrack(tmp, aT) else null
             val lengthUs = if (durUs > 0) durUs else (micPcm.data.size / 2L) * 1_000_000L / 48_000
             val (fmt, enc) = AudioMixer.mixAndEncode(gamePcm, micPcm, settings.micGain, lengthUs)
-            val name = "DualClip_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+            val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -1105,7 +1109,7 @@ class ReplayService : Service() {
             return copyToStore(videoFile)
         }
         ex.selectTrack(vTrackIn)
-        val name = "DualClip_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -1174,7 +1178,7 @@ class ReplayService : Service() {
             (mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) / 1000
         }.getOrDefault(0L).toInt()
         runCatching { mmr.release() }
-        val name = "DualClip_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -1200,7 +1204,7 @@ class ReplayService : Service() {
         feedback.onScreenshot()
         buzz()
         saveExecutor.execute {
-            val name = "DualShot_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
+            val name = ClipStore.newFileName(this, "DualShot", "png", lastGame)
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -1232,7 +1236,7 @@ class ReplayService : Service() {
         vRing: SampleRing, video: List<SampleRing.Sample>, vFmt: MediaFormat,
         aRing: SampleRing?, aud: List<SampleRing.Sample>, aFmt: MediaFormat?, base: Long,
     ): Long {
-        val name = "DualClip_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+        val name = ClipStore.newFileName(this, "DualClip", "mp4", saveGame)
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")

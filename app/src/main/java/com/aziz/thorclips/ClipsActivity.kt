@@ -40,6 +40,8 @@ class ClipsActivity : Activity() {
     private lateinit var grid: GridView
     private lateinit var empty: TextView
     private lateinit var filterButton: TextView
+    private lateinit var gameButton: TextView
+    private lateinit var sortButton: TextView
     private lateinit var barHolder: LinearLayout
 
     /** Selection mode: ids of the picked clips/screenshots. */
@@ -119,7 +121,15 @@ class ClipsActivity : Activity() {
             Toast.makeText(this, "Couldn't list clips: ${t.message}", Toast.LENGTH_LONG).show()
             emptyList()
         }
+        empty.text = if (prefs.gameFilter != null) "No clips from this game here. Tap \"Game\" to pick another one."
+            else "Nothing here yet.\nStart the clip buffer in Dual Clips, then use your clip or screenshot combo while playing."
         empty.visibility = if (clips.isEmpty()) View.VISIBLE else View.GONE
+        if (::sortButton.isInitialized) {
+            // Settings may have changed while we were away.
+            filterButton.text = "Show: ${prefs.filter.label}"
+            sortButton.text = "Sort: ${prefs.sort.label}"
+            gameButton.text = gameButtonText()
+        }
         adapter.notifyDataSetChanged()
         if (clips.isNotEmpty() && !grid.hasFocus()) grid.requestFocus()
     }
@@ -165,7 +175,7 @@ class ClipsActivity : Activity() {
         val row = ui.row()
         if (!selecting) {
             row.addView(ui.text("A open · hold Y options · B back", 13f, dim = true)
-                .apply { setPadding(ui.dp(4), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                .apply { setPadding(ui.dp(4), 0, 0, 0); maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(smallButton("Select") { enterSelect() }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ui.dp(8) })
             filterButton = smallButton("Show: ${prefs.filter.label}") {
                 ui.choose("Show", LibraryFilter.values().map { it.label to it }, prefs.filter) {
@@ -174,7 +184,21 @@ class ClipsActivity : Activity() {
                     load()
                 }
             }
-            row.addView(filterButton)
+            row.addView(filterButton, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ui.dp(8) })
+            gameButton = smallButton(gameButtonText()) { pickGame() }.apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = ui.dp(240)
+            }
+            row.addView(gameButton, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = ui.dp(8) })
+            sortButton = smallButton("Sort: ${prefs.sort.label}") {
+                ui.choose("Sort", SortOrder.values().map { it.label to it }, prefs.sort) {
+                    prefs.sort = it
+                    sortButton.text = "Sort: ${it.label}"
+                    load()
+                }
+            }
+            row.addView(sortButton)
             barHolder.addView(row)
             return
         }
@@ -196,6 +220,31 @@ class ClipsActivity : Activity() {
             LinearLayout.LayoutParams(0, -2, 1f))
         barHolder.addView(actions, ui.lp(top = 8))
         updateSelection()
+    }
+
+    private fun gameButtonText(): String {
+        val g = prefs.gameFilter
+        return "Game: " + when {
+            g == null -> "All"
+            g == UNKNOWN_GAME -> "Unknown"
+            else -> ClipStore.gameLabel(this, g)
+        }
+    }
+
+    /** Lists every game that has clips (with counts) so you can show just one. */
+    private fun pickGame() {
+        val all = runCatching { ClipStore.listAll(this, prefs) }.getOrDefault(emptyList())
+        val counts = all.groupingBy { it.game }.eachCount()
+        val games = counts.keys.filterNotNull().sortedBy { ClipStore.gameLabel(this, it).lowercase() }
+        val options = ArrayList<Pair<String, String?>>()
+        options += "All games (${all.size})" to null
+        games.forEach { options += "${ClipStore.gameLabel(this, it)} (${counts[it]})" to it }
+        counts[null]?.let { options += "Unknown game ($it)" to UNKNOWN_GAME }
+        ui.choose("Show game", options, prefs.gameFilter) {
+            prefs.gameFilter = it
+            gameButton.text = gameButtonText()
+            load()
+        }
     }
 
     private fun enterSelect() {
