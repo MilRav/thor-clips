@@ -90,15 +90,80 @@ class CaptureUserService() : ICaptureService.Stub() {
     }
 
     override fun launchedContent(pkg: String): String {
-        return try {
+        // 1) The launch's data slot, from dumpsys (works for Azahar & co).
+        val fromDump = try {
             val proc = Runtime.getRuntime().exec(arrayOf("dumpsys", "activity", "activities"))
             val text = proc.inputStream.bufferedReader().use { it.readText() }
             proc.waitFor()
             findLaunchData(text, pkg)
         } catch (t: Throwable) {
-            note("launchedContent failed: $t")
+            note("launchedContent dumpsys failed: $t")
             ""
         }
+        if (fromDump.isNotEmpty()) return fromDump
+        // 2) Many frontends pass the game in the launch's extras instead (melonDS: "uri"/"PATH",
+        //    Dolphin: "AutoStartFiles"). dumpsys hides extras, so ask Android for the task itself.
+        return try {
+            fromTaskExtras(pkg)
+        } catch (t: Throwable) {
+            note("launchedContent tasks failed: $t")
+            ""
+        }
+    }
+
+    /**
+     * Asks the activity task manager for the running tasks *with* their launch extras
+     * (shell is allowed to) and returns the first value of [pkg]'s launch that looks like a game file.
+     */
+    private fun fromTaskExtras(pkg: String): String {
+        val binder = Class.forName("android.os.ServiceManager")
+            .getMethod("getService", String::class.java).invoke(null, "activity_task") as? IBinder ?: return ""
+        val atm = Class.forName("android.app.IActivityTaskManager\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return ""
+        // getTasks(maxNum) / (maxNum, filterOnlyVisibleRecents, keepIntentExtra) / (…, displayId), by Android version.
+        val method = atm.javaClass.methods.filter { it.name == "getTasks" }.maxByOrNull { it.parameterCount } ?: return ""
+        var ints = 0
+        var bools = 0
+        val args = method.parameterTypes.map { t ->
+            when (t) {
+                Int::class.javaPrimitiveType -> if (ints++ == 0) 20 else -1   // maxNum, then displayId = all
+                Boolean::class.javaPrimitiveType -> bools++ == 1              // filterOnlyVisibleRecents=false, keepIntentExtra=true
+                else -> null
+            }
+        }.toTypedArray()
+        val tasks = method.invoke(atm, *args) as? List<*> ?: return ""
+        for (t in tasks) {
+            val info = t as? android.app.ActivityManager.RunningTaskInfo ?: continue
+            val owner = info.topActivity?.packageName ?: info.baseActivity?.packageName
+                ?: info.baseIntent?.component?.packageName
+            if (owner != pkg) continue
+            val intent = info.baseIntent ?: continue
+            intent.data?.toString()?.let { if (ClipStore.romTitle(it) != null) return it }
+            intent.clipData?.let { c ->
+                for (i in 0 until c.itemCount) c.getItemAt(i).uri?.toString()?.let { if (ClipStore.romTitle(it) != null) return it }
+            }
+            val extras = runCatching { intent.extras }.getOrNull() ?: continue
+            val keys = runCatching { extras.keySet().toList() }.getOrDefault(emptyList())
+            note("launch extras of $pkg: $keys")
+            // Likely names first ("uri", "PATH", "ROM", "AutoStartFiles", …).
+            val ordered = keys.sortedBy { k ->
+                val l = k.lowercase()
+                if (listOf("uri", "path", "rom", "file", "game", "content").any { it in l }) 0 else 1
+            }
+            for (k in ordered) {
+                @Suppress("DEPRECATION")
+                val v = runCatching { extras.get(k) }.getOrNull() ?: continue // unknown app classes can't be read: skip
+                val values = when (v) {
+                    is String -> listOf(v)
+                    is android.net.Uri -> listOf(v.toString())
+                    is Array<*> -> v.mapNotNull { it?.toString() }
+                    is Collection<*> -> v.mapNotNull { it?.toString() }
+                    else -> emptyList()
+                }
+                values.firstOrNull { ClipStore.romTitle(it) != null }?.let { return it }
+            }
+        }
+        return ""
     }
 
     /**
